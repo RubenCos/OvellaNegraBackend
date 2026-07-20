@@ -29,4 +29,6 @@ public class Inventario {
     /** Nivel mínimo para alerta de stock bajo */
     @Column(nullable = false, precision = 10, scale = 3)
     private BigDecimal stockMinimo;
+
+    private String imagenUrl;
 }

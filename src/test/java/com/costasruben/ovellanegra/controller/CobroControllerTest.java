@@ -1,0 +1,162 @@
+package com.costasruben.ovellanegra.controller;
+
+import com.costasruben.ovellanegra.dto.TicketDto;
+import com.costasruben.ovellanegra.exception.RestauranteException;
+import com.costasruben.ovellanegra.service.CobroService;
+import jakarta.persistence.EntityNotFoundException;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.ObjectMapper;
+
+import java.math.BigDecimal;
+import java.util.Map;
+
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@WebMvcTest(CobroController.class)
+class CobroControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private CobroService cobroService;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    private TicketDto ticketDto(Integer mesaNumero) {
+        TicketDto dto = new TicketDto();
+        dto.setId(1L);
+        dto.setMesaId(10L);
+        dto.setMesaNumero(mesaNumero);
+        dto.setSubtotal(new BigDecimal("10.00"));
+        dto.setIvaPorc(new BigDecimal("10.00"));
+        dto.setTotalConIva(new BigDecimal("11.00"));
+        dto.setPagadoHastaAhora(BigDecimal.ZERO);
+        dto.setPendiente(new BigDecimal("11.00"));
+        dto.setPagado(false);
+        return dto;
+    }
+
+    @Test
+    void generarTicket_devuelveTicketDeLaMesa() throws Exception {
+        when(cobroService.generarTicketPorNumero(5)).thenReturn(ticketDto(5));
+
+        mockMvc.perform(post("/api/cobro/ticket/5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mesaNumero").value(5))
+                .andExpect(jsonPath("$.totalConIva").value(11.00));
+
+        verify(cobroService).generarTicketPorNumero(5);
+    }
+
+    @Test
+    void getTicketActivo_devuelveTicketExistente() throws Exception {
+        when(cobroService.obtenerTicketActivoPorNumero(5)).thenReturn(ticketDto(5));
+
+        mockMvc.perform(get("/api/cobro/ticket/5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pendiente").value(11.00));
+    }
+
+    @Test
+    void getTicketActivo_sinTicketPendiente_devuelve400() throws Exception {
+        when(cobroService.obtenerTicketActivoPorNumero(7))
+                .thenThrow(new RestauranteException("No hay ticket pendiente para la mesa: 7"));
+
+        mockMvc.perform(get("/api/cobro/ticket/7"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("No hay ticket pendiente para la mesa: 7"));
+    }
+
+    @Test
+    void getTicketActivo_mesaInexistente_devuelve404() throws Exception {
+        when(cobroService.obtenerTicketActivoPorNumero(99))
+                .thenThrow(new EntityNotFoundException("Mesa no encontrada: 99"));
+
+        mockMvc.perform(get("/api/cobro/ticket/99"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("Mesa no encontrada: 99"));
+    }
+
+    @Test
+    void pagar_conDatosValidos_devuelveTicketActualizado() throws Exception {
+        TicketDto respuesta = ticketDto(5);
+        respuesta.setPagadoHastaAhora(new BigDecimal("11.00"));
+        respuesta.setPendiente(BigDecimal.ZERO);
+        respuesta.setPagado(true);
+        when(cobroService.pagar(any())).thenReturn(respuesta);
+
+        String body = objectMapper.writeValueAsString(
+                Map.of("mesaNumero", 5, "metodoPago", "EFECTIVO", "importe", 11.00));
+
+        mockMvc.perform(post("/api/cobro/pagar")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pagado").value(true))
+                .andExpect(jsonPath("$.pendiente").value(0));
+    }
+
+    @Test
+    void pagar_conCamposFaltantes_devuelve400ConDetalleDeCampos() throws Exception {
+        String body = objectMapper.writeValueAsString(Map.of("importe", -1));
+
+        mockMvc.perform(post("/api/cobro/pagar")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("Datos inválidos"))
+                .andExpect(jsonPath("$.campos.mesaNumero").exists())
+                .andExpect(jsonPath("$.campos.metodoPago").exists())
+                .andExpect(jsonPath("$.campos.importe").exists());
+
+        verify(cobroService, never()).pagar(any());
+    }
+
+    @Test
+    void pagar_sinTicketPendiente_devuelve400() throws Exception {
+        when(cobroService.pagar(any()))
+                .thenThrow(new RestauranteException("No hay ticket pendiente para la mesa: 9"));
+
+        String body = objectMapper.writeValueAsString(
+                Map.of("mesaNumero", 9, "metodoPago", "EFECTIVO", "importe", 5.0));
+
+        mockMvc.perform(post("/api/cobro/pagar")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("No hay ticket pendiente para la mesa: 9"));
+    }
+
+    @Test
+    void pagar_conPagoParcial_aceptaImporteMenorQuePendiente() throws Exception {
+        TicketDto respuesta = ticketDto(5);
+        respuesta.setPagadoHastaAhora(new BigDecimal("4.00"));
+        respuesta.setPendiente(new BigDecimal("7.00"));
+        respuesta.setPagado(false);
+        when(cobroService.pagar(any())).thenReturn(respuesta);
+
+        String body = objectMapper.writeValueAsString(
+                Map.of("mesaNumero", 5, "metodoPago", "TARJETA", "importe", 4.00));
+
+        mockMvc.perform(post("/api/cobro/pagar")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pagado").value(false))
+                .andExpect(jsonPath("$.pendiente").value(7.00));
+
+        verify(cobroService).pagar(argThat(req ->
+                req.getMesaNumero().equals(5)
+                        && req.getMetodoPago().equals("TARJETA")
+                        && req.getImporte().compareTo(new BigDecimal("4.00")) == 0));
+    }
+}

@@ -28,8 +28,10 @@ public class Mesa {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
+    @Builder.Default
     private EstadoMesa estado = EstadoMesa.LIBRE;
 
     @OneToMany(mappedBy = "mesa", cascade = CascadeType.ALL, orphanRemoval = true)
+    @Builder.Default
     private List<Comanda> comandas = new ArrayList<>();
 }

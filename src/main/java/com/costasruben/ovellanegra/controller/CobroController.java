@@ -14,16 +14,16 @@ public class CobroController {
 
     private final CobroService cobroService;
 
-    /** POST /api/cobro/ticket/{mesaId} — genera ticket para una mesa */
-    @PostMapping("/ticket/{mesaId}")
-    public TicketDto generarTicket(@PathVariable Long mesaId) {
-        return cobroService.generarTicket(mesaId);
+    /** POST /api/cobro/ticket/{mesaNumero} — genera ticket por número de mesa */
+    @PostMapping("/ticket/{mesaNumero}")
+    public TicketDto generarTicket(@PathVariable Integer mesaNumero) {
+        return cobroService.generarTicketPorNumero(mesaNumero);
     }
 
-    /** GET /api/cobro/ticket/{mesaId} — consulta ticket activo */
-    @GetMapping("/ticket/{mesaId}")
-    public TicketDto getTicketActivo(@PathVariable Long mesaId) {
-        return cobroService.obtenerTicketActivo(mesaId);
+    /** GET /api/cobro/ticket/{mesaNumero} — consulta ticket activo por número de mesa */
+    @GetMapping("/ticket/{mesaNumero}")
+    public TicketDto getTicketActivo(@PathVariable Integer mesaNumero) {
+        return cobroService.obtenerTicketActivoPorNumero(mesaNumero);
     }
 
     /** POST /api/cobro/pagar — registra el pago */

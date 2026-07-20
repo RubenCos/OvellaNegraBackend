@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -48,6 +49,7 @@ public class PlatoServiceImpl implements PlatoService {
                 .responsable(dto.getResponsable() != null
                         ? dto.getResponsable()
                         : (dto.getCategoria() == CategoriaPlato.BEBIDA ? Responsable.BARRA : Responsable.COCINA))
+                .alergenos(dto.getAlergenos() != null ? dto.getAlergenos() : Set.of())
                 .build();
         return toDto(platoRepository.save(plato));
     }
@@ -63,6 +65,9 @@ public class PlatoServiceImpl implements PlatoService {
         plato.setImagenUrl(dto.getImagenUrl());
         if (dto.getResponsable() != null) {
             plato.setResponsable(dto.getResponsable());
+        }
+        if (dto.getAlergenos() != null) {
+            plato.setAlergenos(dto.getAlergenos());
         }
         return toDto(platoRepository.save(plato));
     }
@@ -98,6 +103,7 @@ public class PlatoServiceImpl implements PlatoService {
         dto.setDisponible(p.getDisponible());
         dto.setImagenUrl(p.getImagenUrl());
         dto.setResponsable(p.getResponsable());
+        dto.setAlergenos(p.getAlergenos());
         return dto;
     }
 }

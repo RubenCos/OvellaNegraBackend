@@ -1,6 +1,7 @@
 package com.costasruben.ovellanegra.entities;
 
 
+import com.costasruben.ovellanegra.enums.Alergeno;
 import com.costasruben.ovellanegra.enums.CategoriaPlato;
 import com.costasruben.ovellanegra.enums.Responsable;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -9,7 +10,9 @@ import lombok.*;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Entity
 @Table(name = "platos")
@@ -48,6 +51,13 @@ public class Plato {
     @OneToMany(mappedBy = "plato", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     private List<PlatoIngrediente> ingredientes = new ArrayList<>();
+
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "plato_alergenos", joinColumns = @JoinColumn(name = "plato_id"))
+    @Enumerated(EnumType.STRING)
+    @Column(name = "alergeno")
+    @Builder.Default
+    private Set<Alergeno> alergenos = new HashSet<>();
 
     /**
      * Solo en INSERT: si no se asignó responsable explícitamente,

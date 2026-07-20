@@ -1,10 +1,12 @@
 package com.costasruben.ovellanegra.dto;
 
+import com.costasruben.ovellanegra.enums.Alergeno;
 import com.costasruben.ovellanegra.enums.CategoriaPlato;
 import com.costasruben.ovellanegra.enums.Responsable;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.util.Set;
 
 @Data
 public class PlatoDto {
@@ -16,4 +18,5 @@ public class PlatoDto {
     private Boolean disponible;
     private String imagenUrl;
     private Responsable responsable;   // ← nuevo
+    private Set<Alergeno> alergenos;
 }

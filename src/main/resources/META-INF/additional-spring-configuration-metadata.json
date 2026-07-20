@@ -1,0 +1,9 @@
+{
+  "properties": [
+    {
+      "name": "cors.allowed-origins",
+      "type": "java.lang.String[]",
+      "description": "Orígenes permitidos para peticiones CORS a /api/**, separados por comas. Ver com.costasruben.ovellanegra.config.CorsConfig."
+    }
+  ]
+}

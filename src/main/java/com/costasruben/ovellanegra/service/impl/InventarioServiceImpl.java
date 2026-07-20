@@ -45,6 +45,7 @@ public class InventarioServiceImpl implements InventarioService {
         inv.setCantidad(datos.getCantidad());
         inv.setUnidad(datos.getUnidad());
         inv.setStockMinimo(datos.getStockMinimo());
+        inv.setImagenUrl(datos.getImagenUrl());
         return inventarioRepository.save(inv);
     }
 

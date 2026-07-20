@@ -15,7 +15,9 @@ public class TicketDto {
     private BigDecimal subtotal;
     private BigDecimal ivaPorc;
     private BigDecimal totalConIva;
+    private BigDecimal pagadoHastaAhora;
+    private BigDecimal pendiente;
     private String metodoPago;
     private Boolean pagado;
-    private List<ComandaDto> comandas;
+    private List<LineaComandaDto> lineas;
 }
