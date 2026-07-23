@@ -1,0 +1,182 @@
+package com.costasruben.ovellanegra.service.impl;
+
+import com.costasruben.ovellanegra.dto.ComandaDto;
+import com.costasruben.ovellanegra.dto.CrearComandaRequest;
+import com.costasruben.ovellanegra.entities.Comanda;
+import com.costasruben.ovellanegra.entities.LineaComanda;
+import com.costasruben.ovellanegra.entities.Mesa;
+import com.costasruben.ovellanegra.entities.Plato;
+import com.costasruben.ovellanegra.enums.CategoriaPlato;
+import com.costasruben.ovellanegra.enums.EstadoComanda;
+import com.costasruben.ovellanegra.enums.EstadoLinea;
+import com.costasruben.ovellanegra.enums.EstadoMesa;
+import com.costasruben.ovellanegra.enums.Responsable;
+import com.costasruben.ovellanegra.exception.RestauranteException;
+import com.costasruben.ovellanegra.repository.*;
+import com.costasruben.ovellanegra.service.InventarioService;
+import jakarta.persistence.EntityNotFoundException;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class ComandaServiceImplTest {
+
+    @Mock private ComandaRepository comandaRepository;
+    @Mock private MesaRepository mesaRepository;
+    @Mock private PlatoRepository platoRepository;
+    @Mock private LineaComandaRepository lineaComandaRepository;
+    @Mock private InventarioService inventarioService;
+    @Mock private SimpMessagingTemplate messagingTemplate;
+
+    @InjectMocks
+    private ComandaServiceImpl comandaService;
+
+    private Mesa mesa(EstadoMesa estado) {
+        return Mesa.builder().id(10L).numero(5).capacidad(4).estado(estado).build();
+    }
+
+    private Plato plato(boolean disponible) {
+        return Plato.builder().id(3L).nombre("Croquetas").precio(new BigDecimal("8.50"))
+                .categoria(CategoriaPlato.ENTRANTE).disponible(disponible).build();
+    }
+
+    private CrearComandaRequest request() {
+        CrearComandaRequest.LineaRequest linea = new CrearComandaRequest.LineaRequest();
+        linea.setPlatoId(3L);
+        linea.setCantidad(2);
+        CrearComandaRequest req = new CrearComandaRequest();
+        req.setMesaId(10L);
+        req.setLineas(List.of(linea));
+        return req;
+    }
+
+    @Test
+    void crearComanda_conMesaEsperandoCobro_permiteRondaExtra() {
+        Mesa mesa = mesa(EstadoMesa.ESPERANDO_COBRO);
+        when(mesaRepository.findById(10L)).thenReturn(java.util.Optional.of(mesa));
+        when(platoRepository.findById(3L)).thenReturn(java.util.Optional.of(plato(true)));
+        when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        ComandaDto dto = comandaService.crearComanda(request());
+
+        assertThat(dto).isNotNull();
+        assertThat(mesa.getEstado()).isEqualTo(EstadoMesa.ESPERANDO_COBRO);
+        verify(mesaRepository, never()).save(any());
+    }
+
+    @Test
+    void crearComanda_conMesaLibre_pasaAOcupada() {
+        Mesa mesa = mesa(EstadoMesa.LIBRE);
+        when(mesaRepository.findById(10L)).thenReturn(java.util.Optional.of(mesa));
+        when(platoRepository.findById(3L)).thenReturn(java.util.Optional.of(plato(true)));
+        when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        comandaService.crearComanda(request());
+
+        assertThat(mesa.getEstado()).isEqualTo(EstadoMesa.OCUPADA);
+        verify(mesaRepository).save(mesa);
+    }
+
+    @Test
+    void crearComanda_conPlatoNoDisponible_lanzaExcepcion() {
+        when(mesaRepository.findById(10L)).thenReturn(java.util.Optional.of(mesa(EstadoMesa.LIBRE)));
+        when(platoRepository.findById(3L)).thenReturn(java.util.Optional.of(plato(false)));
+
+        assertThatThrownBy(() -> comandaService.crearComanda(request()))
+                .isInstanceOf(RestauranteException.class);
+    }
+
+    @Test
+    void crearComanda_conMesaInexistente_lanzaEntityNotFound() {
+        when(mesaRepository.findById(10L)).thenReturn(java.util.Optional.empty());
+
+        assertThatThrownBy(() -> comandaService.crearComanda(request()))
+                .isInstanceOf(EntityNotFoundException.class);
+    }
+
+    @Test
+    void crearComanda_conComandaActivaExistente_fusionaLineas() {
+        Mesa mesa = mesa(EstadoMesa.OCUPADA);
+        Comanda existente = Comanda.builder().id(99L).mesa(mesa).estado(EstadoComanda.PENDIENTE).build();
+        when(mesaRepository.findById(10L)).thenReturn(java.util.Optional.of(mesa));
+        when(comandaRepository.findComandasActivasPorMesa(10L)).thenReturn(List.of(existente));
+        when(platoRepository.findById(3L)).thenReturn(java.util.Optional.of(plato(true)));
+        when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        ComandaDto dto = comandaService.crearComanda(request());
+
+        assertThat(dto.getId()).isEqualTo(99L);
+        assertThat(existente.getLineas()).hasSize(1);
+        verify(comandaRepository, times(1)).save(existente);
+        verify(mesaRepository, never()).save(any());
+    }
+
+    @Test
+    void crearComanda_sobreComandaLista_reabreAEnPreparacion() {
+        Mesa mesa = mesa(EstadoMesa.OCUPADA);
+        Plato platoExistente = plato(true);
+        Comanda existente = Comanda.builder().id(99L).mesa(mesa).estado(EstadoComanda.LISTA).build();
+        existente.getLineas().add(LineaComanda.builder().id(1L).comanda(existente).plato(platoExistente)
+                .cantidad(1).precioUnitario(platoExistente.getPrecio()).estado(EstadoLinea.LISTA).build());
+        when(mesaRepository.findById(10L)).thenReturn(java.util.Optional.of(mesa));
+        when(comandaRepository.findComandasActivasPorMesa(10L)).thenReturn(List.of(existente));
+        when(platoRepository.findById(3L)).thenReturn(java.util.Optional.of(platoExistente));
+        when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        ComandaDto dto = comandaService.crearComanda(request());
+
+        assertThat(dto.getEstado()).isEqualTo(EstadoComanda.EN_PREPARACION);
+    }
+
+    private Comanda comandaConCocinaYBarra() {
+        Mesa mesa = mesa(EstadoMesa.OCUPADA);
+        Plato platoCocina = plato(true);
+        Plato platoBarra = Plato.builder().id(4L).nombre("Cerveza").precio(new BigDecimal("2.50"))
+                .categoria(CategoriaPlato.BEBIDA).disponible(true).responsable(Responsable.BARRA).build();
+        Comanda comanda = Comanda.builder().id(99L).mesa(mesa).estado(EstadoComanda.LISTA).build();
+        comanda.getLineas().add(LineaComanda.builder().id(1L).comanda(comanda).plato(platoCocina)
+                .cantidad(1).precioUnitario(platoCocina.getPrecio()).estado(EstadoLinea.LISTA).build());
+        comanda.getLineas().add(LineaComanda.builder().id(2L).comanda(comanda).plato(platoBarra)
+                .cantidad(1).precioUnitario(platoBarra.getPrecio()).estado(EstadoLinea.LISTA).build());
+        return comanda;
+    }
+
+    @Test
+    void entregarLineasResponsable_marcaSoloLasDeEseResponsable_yNoCierraLaComanda() {
+        Comanda comanda = comandaConCocinaYBarra();
+        when(comandaRepository.findByIdWithLineas(99L)).thenReturn(java.util.Optional.of(comanda));
+        when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        ComandaDto dto = comandaService.entregarLineasResponsable(99L, Responsable.BARRA);
+
+        LineaComanda lineaCocina = comanda.getLineas().get(0);
+        LineaComanda lineaBarra = comanda.getLineas().get(1);
+        assertThat(lineaBarra.getEntregada()).isTrue();
+        assertThat(lineaCocina.getEntregada()).isFalse();
+        assertThat(dto.getEstado()).isEqualTo(EstadoComanda.LISTA);
+    }
+
+    @Test
+    void entregarLineasResponsable_ultimoResponsablePendiente_cierraComandaAEntregado() {
+        Comanda comanda = comandaConCocinaYBarra();
+        comanda.getLineas().get(0).setEntregada(true); // cocina ya entregó su parte
+        when(comandaRepository.findByIdWithLineas(99L)).thenReturn(java.util.Optional.of(comanda));
+        when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        ComandaDto dto = comandaService.entregarLineasResponsable(99L, Responsable.BARRA);
+
+        assertThat(dto.getEstado()).isEqualTo(EstadoComanda.ENTREGADO);
+    }
+}

@@ -7,9 +7,11 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -38,18 +40,38 @@ public class MediaController {
             throw new RestauranteException("El archivo debe ser una imagen");
         }
 
-        String extension = extraerExtension(file.getOriginalFilename());
-        String nombreArchivo = UUID.randomUUID() + extension;
+        String nombreArchivo = sanearNombreArchivo(file.getOriginalFilename());
 
         try {
             Path carpeta = Paths.get(uploadDir, tipo).toAbsolutePath();
             Files.createDirectories(carpeta);
-            file.transferTo(carpeta.resolve(nombreArchivo));
+            // Copy explícito con REPLACE_EXISTING: si ya hay un archivo con ese
+            // nombre (misma foto subida de nuevo, o nombre repetido entre
+            // platos), se sobrescribe en vez de fallar.
+            try (InputStream in = file.getInputStream()) {
+                Files.copy(in, carpeta.resolve(nombreArchivo), StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
             throw new RestauranteException("No se pudo guardar la imagen: " + e.getMessage());
         }
 
         return Map.of("url", "/uploads/" + tipo + "/" + nombreArchivo);
+    }
+
+    /**
+     * Conserva el nombre real del archivo (para que sea reconocible en la
+     * carpeta) pero se queda solo con el nombre final —sin ruta— y sustituye
+     * cualquier carácter que no sea alfanumérico/punto/guion, evitando así
+     * path traversal (ej. "../../evil.jpg") o nombres con caracteres raros.
+     * Si tras sanear no queda un nombre usable, cae a un UUID.
+     */
+    private String sanearNombreArchivo(String nombreOriginal) {
+        String nombre = nombreOriginal == null ? "" : Paths.get(nombreOriginal).getFileName().toString();
+        nombre = nombre.replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (nombre.isBlank() || nombre.equals(".") || nombre.equals("..")) {
+            nombre = UUID.randomUUID() + extraerExtension(nombreOriginal);
+        }
+        return nombre;
     }
 
     private String extraerExtension(String nombreOriginal) {

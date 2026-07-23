@@ -2,7 +2,6 @@ package com.costasruben.ovellanegra.service.impl;
 
 import com.costasruben.ovellanegra.dto.*;
 import com.costasruben.ovellanegra.entities.*;
-import com.costasruben.ovellanegra.enums.EstadoComanda;
 import com.costasruben.ovellanegra.enums.EstadoMesa;
 import com.costasruben.ovellanegra.exception.RestauranteException;
 import com.costasruben.ovellanegra.repository.*;
@@ -19,6 +18,8 @@ import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -27,8 +28,10 @@ public class CobroServiceImpl implements CobroService {
 
     private final TicketRepository ticketRepository;
     private final PagoRepository pagoRepository;
+    private final PagoLineaRepository pagoLineaRepository;
     private final MesaRepository mesaRepository;
     private final ComandaRepository comandaRepository;
+    private final LineaComandaRepository lineaComandaRepository;
     private final ComandaService comandaService;
 
     @Override
@@ -45,6 +48,7 @@ public class CobroServiceImpl implements CobroService {
         Ticket ticket = ticketRepository.findByMesaIdAndPagadoFalse(mesa.getId())
                 .orElseThrow(() -> new RestauranteException(
                         "No hay ticket pendiente para la mesa: " + mesaNumero));
+        actualizarTotales(ticket, mesa.getId());
         return toDto(ticket, mesa);
     }
 
@@ -62,6 +66,7 @@ public class CobroServiceImpl implements CobroService {
         Ticket ticket = ticketRepository.findByMesaIdAndPagadoFalse(mesaId)
                 .orElseThrow(() -> new RestauranteException(
                         "No hay ticket pendiente para la mesa: " + mesaId));
+        actualizarTotales(ticket, mesaId);
         return toDto(ticket, mesa);
     }
 
@@ -74,8 +79,15 @@ public class CobroServiceImpl implements CobroService {
                 .orElseThrow(() -> new RestauranteException(
                         "No hay ticket pendiente para la mesa: " + request.getMesaNumero()));
 
+        // Recalcula por si se añadieron comandas después de emitir el ticket
+        // (ej. una ronda extra mientras la mesa espera cobro).
+        actualizarTotales(ticket, mesa.getId());
+
         BigDecimal pendiente = calcularPendiente(ticket);
-        if (pendiente.compareTo(BigDecimal.ZERO) <= 0) {
+        // Si el agregado ya llega a 0 pero quedan líneas sin desglosar (cobros
+        // antiguos sin itemizar), se deja seguir para poder itemizarlas — de lo
+        // contrario un ticket así quedaría bloqueado sin poder reconciliarse.
+        if (pendiente.compareTo(BigDecimal.ZERO) <= 0 && todasLasLineasCobradas(mesa.getId())) {
             throw new RestauranteException("El ticket ya está pagado por completo");
         }
 
@@ -90,6 +102,7 @@ public class CobroServiceImpl implements CobroService {
                 .fecha(LocalDateTime.now())
                 .build();
         pagoRepository.save(pago);
+        registrarLineasPagadas(pago, request.getLineas());
 
         ticket.getPagos().add(pago);
         actualizarMetodoPagoTicket(ticket, request.getMetodoPago());
@@ -99,8 +112,13 @@ public class CobroServiceImpl implements CobroService {
         BigDecimal nuevoPagado = pagadoActual.add(importe).setScale(2, RoundingMode.HALF_UP);
         ticket.setPagadoHastaAhora(nuevoPagado);
 
+        // El saldo agregado por sí solo no basta: un cobro antiguo sin
+        // desglose de líneas (o un redondeo) puede dejarlo en 0 mientras
+        // quedan platos concretos sin marcar como cobrados. Solo se cierra
+        // la mesa cuando ambas condiciones coinciden.
         BigDecimal saldo = ticket.getTotalConIva().subtract(nuevoPagado).setScale(2, RoundingMode.HALF_UP);
-        if (saldo.compareTo(BigDecimal.ZERO) <= 0) {
+        boolean liquidado = saldo.compareTo(BigDecimal.ZERO) <= 0 && todasLasLineasCobradas(mesa.getId());
+        if (liquidado) {
             ticket.setPagado(true);
             ticket.setPagadoHastaAhora(ticket.getTotalConIva());
             cerrarComandasDeLaMesa(mesa);
@@ -110,7 +128,50 @@ public class CobroServiceImpl implements CobroService {
 
         ticketRepository.save(ticket);
 
-        return toDto(ticket, mesa);
+        TicketDto dto = toDto(ticket, mesa);
+        dto.setUltimoRecibo(toReciboDto(pago, mesa));
+        return dto;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ReciboDto obtenerRecibo(Long pagoId) {
+        Pago pago = pagoRepository.findById(pagoId)
+                .orElseThrow(() -> new EntityNotFoundException("Pago no encontrado: " + pagoId));
+        return toReciboDto(pago, pago.getTicket().getMesa());
+    }
+
+    /** Recibo imprimible de un pago concreto: lo que cubrió, cuánto y cómo. */
+    private ReciboDto toReciboDto(Pago pago, Mesa mesa) {
+        ReciboDto dto = new ReciboDto();
+        dto.setNumero(pago.getId());
+        dto.setFecha(pago.getFecha());
+        dto.setMesaNumero(mesa.getNumero());
+        dto.setMetodoPago(pago.getMetodoPago());
+        dto.setImporte(pago.getImporte());
+        dto.setLineas(pagoLineaRepository.findByPagoId(pago.getId()).stream().map(pl -> {
+            ReciboLineaDto l = new ReciboLineaDto();
+            l.setPlatoNombre(pl.getLinea().getPlato().getNombre());
+            l.setCantidad(pl.getCantidad());
+            l.setPrecioUnitario(pl.getLinea().getPrecioUnitario());
+            l.setSubtotal(pl.getLinea().getPrecioUnitario().multiply(BigDecimal.valueOf(pl.getCantidad())));
+            return l;
+        }).toList());
+        return dto;
+    }
+
+    /**
+     * Persiste qué línea y cuántas unidades cubre este pago, para que al
+     * reabrir el modal de cobro (o desde otro dispositivo) se sepa qué
+     * platos concretos ya están pagados. Es opcional: si el frontend no
+     * manda desglose, el pago sigue registrándose solo por importe agregado.
+     */
+    private void registrarLineasPagadas(Pago pago, List<PagarTicketRequest.LineaPagoRequest> lineas) {
+        if (lineas == null) return;
+        for (PagarTicketRequest.LineaPagoRequest l : lineas) {
+            LineaComanda linea = lineaComandaRepository.getReferenceById(l.getLineaId());
+            pagoLineaRepository.save(PagoLinea.builder().pago(pago).linea(linea).cantidad(l.getCantidad()).build());
+        }
     }
 
     /**
@@ -127,13 +188,32 @@ public class CobroServiceImpl implements CobroService {
         }
     }
 
+    /** True si cada línea sin cobrar de la mesa tiene ya toda su cantidad cubierta por PagoLinea. */
+    private boolean todasLasLineasCobradas(Long mesaId) {
+        List<Comanda> comandas = comandaRepository.findComandasActivasPorMesa(mesaId);
+        Map<Long, Integer> cobradoPorLinea = cantidadCobradaPorLinea(comandas);
+        return comandas.stream().flatMap(c -> c.getLineas().stream())
+                .allMatch(l -> cobradoPorLinea.getOrDefault(l.getId(), 0) >= l.getCantidad());
+    }
+
+    private Map<Long, Integer> cantidadCobradaPorLinea(List<Comanda> comandas) {
+        List<Long> lineaIds = comandas.stream()
+                .flatMap(c -> c.getLineas().stream())
+                .map(LineaComanda::getId)
+                .toList();
+        if (lineaIds.isEmpty()) return Map.of();
+        return pagoLineaRepository.findByLineaIdIn(lineaIds).stream()
+                .collect(Collectors.groupingBy(pl -> pl.getLinea().getId(),
+                        Collectors.summingInt(PagoLinea::getCantidad)));
+    }
+
     private void cerrarComandasDeLaMesa(Mesa mesa) {
         // Se marca cada comanda vía ComandaService (en vez de guardarla
         // directamente) para que difunda el cambio por WebSocket a
         // /topic/cocina; si no, la pantalla de cocina no se entera del cobro
         // y la tarjeta se queda "colgada" en Listas hasta que alguien recarga.
         List<Comanda> comandas = comandaRepository.findComandasActivasPorMesa(mesa.getId());
-        comandas.forEach(c -> comandaService.cambiarEstado(c.getId(), EstadoComanda.ENTREGADO));
+        comandas.forEach(c -> comandaService.marcarPagada(c.getId()));
 
         mesa.setEstado(EstadoMesa.LIBRE);
         mesaRepository.save(mesa);
@@ -141,28 +221,37 @@ public class CobroServiceImpl implements CobroService {
 
     private TicketDto generarTicketParaMesa(Mesa mesa) {
         return ticketRepository.findByMesaIdAndPagadoFalse(mesa.getId())
-                .map(t -> toDto(t, mesa))
+                .map(t -> {
+                    // Ticket ya emitido: refresca el total por si se añadieron
+                    // comandas desde que se generó (si no, se queda "congelado"
+                    // en 0 cuando se pidió antes de tener líneas activas).
+                    actualizarTotales(t, mesa.getId());
+                    return toDto(ticketRepository.save(t), mesa);
+                })
                 .orElseGet(() -> {
-                    BigDecimal subtotal = calcularSubtotal(mesa.getId());
-                    BigDecimal ivaPorc = new BigDecimal("10.00");
-                    BigDecimal totalConIva = subtotal
-                            .multiply(BigDecimal.ONE.add(
-                                    ivaPorc.divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP)))
-                            .setScale(2, RoundingMode.HALF_UP);
-
                     Ticket ticket = Ticket.builder()
                             .mesa(mesa)
-                            .subtotal(subtotal)
-                            .ivaPorc(ivaPorc)
-                            .totalConIva(totalConIva)
+                            .ivaPorc(new BigDecimal("10.00"))
                             .pagado(false)
                             .build();
+                    actualizarTotales(ticket, mesa.getId());
 
                     mesa.setEstado(EstadoMesa.ESPERANDO_COBRO);
                     mesaRepository.save(mesa);
 
                     return toDto(ticketRepository.save(ticket), mesa);
                 });
+    }
+
+    /** Recalcula subtotal/totalConIva de un ticket no pagado a partir de las comandas activas actuales de su mesa. */
+    private void actualizarTotales(Ticket ticket, Long mesaId) {
+        BigDecimal subtotal = calcularSubtotal(mesaId);
+        BigDecimal totalConIva = subtotal
+                .multiply(BigDecimal.ONE.add(
+                        ticket.getIvaPorc().divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP)))
+                .setScale(2, RoundingMode.HALF_UP);
+        ticket.setSubtotal(subtotal);
+        ticket.setTotalConIva(totalConIva);
     }
 
     private Mesa findMesa(Long mesaId) {
@@ -186,7 +275,8 @@ public class CobroServiceImpl implements CobroService {
     private BigDecimal calcularPendiente(Ticket ticket) {
         BigDecimal pagado = ticket.getPagadoHastaAhora() != null
                 ? ticket.getPagadoHastaAhora() : BigDecimal.ZERO;
-        return ticket.getTotalConIva().subtract(pagado).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal pendiente = ticket.getTotalConIva().subtract(pagado).setScale(2, RoundingMode.HALF_UP);
+        return pendiente.max(BigDecimal.ZERO);
     }
 
     private TicketDto toDto(Ticket t, Mesa mesa) {
@@ -208,6 +298,15 @@ public class CobroServiceImpl implements CobroService {
 
     private List<LineaComandaDto> mapLineas(Ticket ticket, Mesa mesa) {
         List<Comanda> comandas = comandaRepository.findComandasActivasPorMesa(mesa.getId());
+        List<Long> lineaIds = comandas.stream()
+                .flatMap(c -> c.getLineas().stream())
+                .map(LineaComanda::getId)
+                .toList();
+        Map<Long, Integer> cobradoPorLinea = lineaIds.isEmpty() ? Map.of()
+                : pagoLineaRepository.findByLineaIdIn(lineaIds).stream()
+                        .collect(Collectors.groupingBy(pl -> pl.getLinea().getId(),
+                                Collectors.summingInt(PagoLinea::getCantidad)));
+
         List<LineaComandaDto> result = new ArrayList<>();
         for (Comanda comanda : comandas) {
             for (LineaComanda linea : comanda.getLineas()) {
@@ -219,6 +318,9 @@ public class CobroServiceImpl implements CobroService {
                 dto.setPrecioUnitario(linea.getPrecioUnitario());
                 dto.setObservaciones(linea.getObservaciones());
                 dto.setEstado(linea.getEstado());
+                dto.setFechaHora(linea.getFechaHora());
+                dto.setEntregada(linea.getEntregada());
+                dto.setCantidadCobrada(cobradoPorLinea.getOrDefault(linea.getId(), 0));
                 result.add(dto);
             }
         }

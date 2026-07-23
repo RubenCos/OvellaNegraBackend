@@ -38,20 +38,30 @@ public class ComandaServiceImpl implements ComandaService {
     public ComandaDto crearComanda(CrearComandaRequest request) {
         Mesa mesa = mesaRepository.findById(request.getMesaId())
                 .orElseThrow(() -> new EntityNotFoundException("Mesa no encontrada: " + request.getMesaId()));
-        if (mesa.getEstado() == EstadoMesa.ESPERANDO_COBRO)
-            throw new RestauranteException("La mesa está esperando cobro.");
 
-        Comanda comanda = Comanda.builder().mesa(mesa).notas(request.getNotas()).build();
+        // Una mesa solo tiene una comanda activa a la vez: si ya existe, el pedido
+        // es un "sigue" y sus líneas se añaden a esa comanda en vez de crear una
+        // fila nueva. No se bloquea si la mesa está ESPERANDO_COBRO: el cliente
+        // puede seguir pidiendo rondas extra mientras el camarero cobra la cuenta
+        // anterior; CobroServiceImpl ya suma todas las líneas de la comanda activa.
+        List<Comanda> activas = comandaRepository.findComandasActivasPorMesa(mesa.getId());
+        boolean esNueva = activas.isEmpty();
+        Comanda comanda = esNueva
+                ? Comanda.builder().mesa(mesa).notas(request.getNotas()).build()
+                : activas.get(activas.size() - 1);
+
+        if (!esNueva && request.getNotas() != null && !request.getNotas().isBlank()) {
+            comanda.setNotas(comanda.getNotas() == null || comanda.getNotas().isBlank()
+                    ? request.getNotas()
+                    : comanda.getNotas() + " | " + request.getNotas());
+        }
 
         for (CrearComandaRequest.LineaRequest lr : request.getLineas()) {
-            Plato plato = platoRepository.findById(lr.getPlatoId())
-                    .orElseThrow(() -> new EntityNotFoundException("Plato no encontrado: " + lr.getPlatoId()));
-            if (!plato.getDisponible())
-                throw new RestauranteException("El plato '" + plato.getNombre() + "' no está disponible.");
-            comanda.getLineas().add(LineaComanda.builder()
-                    .comanda(comanda).plato(plato).cantidad(lr.getCantidad())
-                    .precioUnitario(plato.getPrecio()).observaciones(lr.getObservaciones())
-                    .estado(EstadoLinea.PENDIENTE).build());
+            comanda.getLineas().add(construirLinea(comanda, lr));
+        }
+
+        if (!esNueva) {
+            comanda.setEstado(derivarEstado(comanda));
         }
 
         Comanda saved = comandaRepository.save(comanda);
@@ -62,8 +72,20 @@ public class ComandaServiceImpl implements ComandaService {
 
         ComandaDto dto = toDto(saved);
         messagingTemplate.convertAndSend("/topic/cocina", dto);
-        log.info("Comanda #{} enviada a cocina — mesa {}", saved.getId(), mesa.getNumero());
+        messagingTemplate.convertAndSend("/topic/mesa/" + mesa.getId(), dto);
+        log.info("{} #{} enviada a cocina — mesa {}", esNueva ? "Comanda" : "Sigue sobre comanda", saved.getId(), mesa.getNumero());
         return dto;
+    }
+
+    private LineaComanda construirLinea(Comanda comanda, CrearComandaRequest.LineaRequest lr) {
+        Plato plato = platoRepository.findById(lr.getPlatoId())
+                .orElseThrow(() -> new EntityNotFoundException("Plato no encontrado: " + lr.getPlatoId()));
+        if (!plato.getDisponible())
+            throw new RestauranteException("El plato '" + plato.getNombre() + "' no está disponible.");
+        return LineaComanda.builder()
+                .comanda(comanda).plato(plato).cantidad(lr.getCantidad())
+                .precioUnitario(plato.getPrecio()).observaciones(lr.getObservaciones())
+                .estado(EstadoLinea.PENDIENTE).build();
     }
 
     @Override
@@ -107,6 +129,41 @@ public class ComandaServiceImpl implements ComandaService {
 
     @Override
     @Transactional
+    public ComandaDto marcarPagada(Long comandaId) {
+        Comanda comanda = comandaRepository.findByIdWithLineas(comandaId)
+                .orElseThrow(() -> new EntityNotFoundException("Comanda no encontrada: " + comandaId));
+        comanda.setEstado(EstadoComanda.ENTREGADO);
+        comanda.setPagada(true);
+        Comanda saved = comandaRepository.save(comanda);
+        ComandaDto dto = toDto(saved);
+        messagingTemplate.convertAndSend("/topic/cocina", dto);
+        messagingTemplate.convertAndSend("/topic/mesa/" + comanda.getMesa().getId(), dto);
+        return dto;
+    }
+
+    @Override
+    @Transactional
+    public ComandaDto entregarLineasResponsable(Long comandaId, Responsable responsable) {
+        Comanda comanda = comandaRepository.findByIdWithLineas(comandaId)
+                .orElseThrow(() -> new EntityNotFoundException("Comanda no encontrada: " + comandaId));
+
+        comanda.getLineas().stream()
+                .filter(l -> responsableDe(l) == responsable)
+                .forEach(l -> l.setEntregada(true));
+
+        if (comanda.getLineas().stream().allMatch(LineaComanda::getEntregada)) {
+            comanda.setEstado(EstadoComanda.ENTREGADO);
+        }
+
+        Comanda saved = comandaRepository.save(comanda);
+        ComandaDto dto = toDto(saved);
+        messagingTemplate.convertAndSend("/topic/cocina", dto);
+        messagingTemplate.convertAndSend("/topic/mesa/" + comanda.getMesa().getId(), dto);
+        return dto;
+    }
+
+    @Override
+    @Transactional
     public ComandaDto cambiarEstado(Long comandaId, EstadoComanda nuevoEstado) {
         Comanda comanda = comandaRepository.findByIdWithLineas(comandaId)
                 .orElseThrow(() -> new EntityNotFoundException("Comanda no encontrada: " + comandaId));
@@ -127,7 +184,7 @@ public class ComandaServiceImpl implements ComandaService {
     }
     @Override @Transactional(readOnly = true)
     public List<ComandaDto> obtenerPorMesa(Long mesaId) {
-        return comandaRepository.findByMesaId(mesaId).stream().map(this::toDto).toList();
+        return comandaRepository.findComandasActivasPorMesa(mesaId).stream().map(this::toDto).toList();
     }
     @Override @Transactional(readOnly = true)
     public ComandaDto obtenerPorId(Long id) {
@@ -142,6 +199,7 @@ public class ComandaServiceImpl implements ComandaService {
         dto.setMesaNumero(c.getMesa().getNumero());
         dto.setFechaHora(c.getFechaHora());
         dto.setEstado(c.getEstado());
+        dto.setPagada(c.getPagada());
         dto.setNotas(c.getNotas());
         dto.setLineas(c.getLineas() == null ? List.of() :
                 c.getLineas().stream().map(this::lineaToDto).toList());
@@ -157,10 +215,14 @@ public class ComandaServiceImpl implements ComandaService {
         dto.setPrecioUnitario(l.getPrecioUnitario());
         dto.setObservaciones(l.getObservaciones());
         dto.setEstado(l.getEstado());
-        // Hereda el responsable del plato para que el frontend pueda filtrar
-        dto.setResponsable(l.getPlato().getResponsable() != null
-                ? l.getPlato().getResponsable()
-                : Responsable.COCINA);
+        dto.setFechaHora(l.getFechaHora());
+        dto.setEntregada(l.getEntregada());
+        dto.setResponsable(responsableDe(l));
         return dto;
+    }
+
+    /** Hereda el responsable del plato para que el frontend pueda filtrar. */
+    private Responsable responsableDe(LineaComanda l) {
+        return l.getPlato().getResponsable() != null ? l.getPlato().getResponsable() : Responsable.COCINA;
     }
 }

@@ -1,11 +1,14 @@
 package com.costasruben.ovellanegra.controller;
 
+import com.costasruben.ovellanegra.dto.ReciboDto;
+import com.costasruben.ovellanegra.dto.ReciboLineaDto;
 import com.costasruben.ovellanegra.dto.TicketDto;
 import com.costasruben.ovellanegra.exception.RestauranteException;
 import com.costasruben.ovellanegra.service.CobroService;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -13,6 +16,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.*;
@@ -21,6 +26,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(CobroController.class)
+@AutoConfigureMockMvc(addFilters = false)
 class CobroControllerTest {
 
     @Autowired
@@ -158,5 +164,60 @@ class CobroControllerTest {
                 req.getMesaNumero().equals(5)
                         && req.getMetodoPago().equals("TARJETA")
                         && req.getImporte().compareTo(new BigDecimal("4.00")) == 0));
+    }
+
+    @Test
+    void pagar_devuelveUltimoReciboEnLaRespuesta() throws Exception {
+        TicketDto respuesta = ticketDto(5);
+        respuesta.setUltimoRecibo(reciboDto());
+        when(cobroService.pagar(any())).thenReturn(respuesta);
+
+        String body = objectMapper.writeValueAsString(
+                Map.of("mesaNumero", 5, "metodoPago", "EFECTIVO", "importe", 13.20));
+
+        mockMvc.perform(post("/api/cobro/pagar")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ultimoRecibo.numero").value(42))
+                .andExpect(jsonPath("$.ultimoRecibo.mesaNumero").value(5))
+                .andExpect(jsonPath("$.ultimoRecibo.lineas[0].platoNombre").value("Tortilla de Patata"));
+    }
+
+    @Test
+    void getRecibo_devuelveReciboDelPago() throws Exception {
+        when(cobroService.obtenerRecibo(42L)).thenReturn(reciboDto());
+
+        mockMvc.perform(get("/api/cobro/recibos/42"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.numero").value(42))
+                .andExpect(jsonPath("$.importe").value(13.20))
+                .andExpect(jsonPath("$.lineas[0].cantidad").value(1));
+    }
+
+    @Test
+    void getRecibo_pagoInexistente_devuelve404() throws Exception {
+        when(cobroService.obtenerRecibo(99L))
+                .thenThrow(new EntityNotFoundException("Pago no encontrado: 99"));
+
+        mockMvc.perform(get("/api/cobro/recibos/99"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("Pago no encontrado: 99"));
+    }
+
+    private ReciboDto reciboDto() {
+        ReciboDto dto = new ReciboDto();
+        dto.setNumero(42L);
+        dto.setFecha(LocalDateTime.now());
+        dto.setMesaNumero(5);
+        dto.setMetodoPago("EFECTIVO");
+        dto.setImporte(new BigDecimal("13.20"));
+        ReciboLineaDto linea = new ReciboLineaDto();
+        linea.setPlatoNombre("Tortilla de Patata");
+        linea.setCantidad(1);
+        linea.setPrecioUnitario(new BigDecimal("4.50"));
+        linea.setSubtotal(new BigDecimal("4.50"));
+        dto.setLineas(List.of(linea));
+        return dto;
     }
 }

@@ -9,4 +9,6 @@ public class MesaDto {
     private Integer numero;
     private Integer capacidad;
     private EstadoMesa estado;
+    private Double posX;
+    private Double posY;
 }

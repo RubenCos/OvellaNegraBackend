@@ -5,6 +5,7 @@ import com.costasruben.ovellanegra.dto.ComandaDto;
 import com.costasruben.ovellanegra.dto.CrearComandaRequest;
 import com.costasruben.ovellanegra.enums.EstadoComanda;
 import com.costasruben.ovellanegra.enums.EstadoLinea;
+import com.costasruben.ovellanegra.enums.Responsable;
 import com.costasruben.ovellanegra.service.ComandaService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -52,6 +53,16 @@ public class CocinaController {
     @PatchMapping("/{id}/estado")
     public ComandaDto cambiarEstado(@PathVariable Long id, @RequestParam EstadoComanda estado) {
         return comandaService.cambiarEstado(id, estado);
+    }
+
+    /**
+     * Marca como entregadas las líneas de un responsable (cocina o barra),
+     * sin depender de que el otro responsable haya terminado su parte.
+     * PATCH /api/comandas/{id}/entregar?responsable=BARRA
+     */
+    @PatchMapping("/{id}/entregar")
+    public ComandaDto entregarLineasResponsable(@PathVariable Long id, @RequestParam Responsable responsable) {
+        return comandaService.entregarLineasResponsable(id, responsable);
     }
 
     /**

@@ -6,6 +6,7 @@ import com.costasruben.ovellanegra.service.MesaService;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -13,6 +14,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -20,6 +22,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(MesaController.class)
+@AutoConfigureMockMvc(addFilters = false)
 class MesaControllerTest {
 
     @Autowired
@@ -96,5 +99,48 @@ class MesaControllerTest {
         mockMvc.perform(patch("/api/mesas/1/estado").param("estado", "OCUPADA"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.estado").value("OCUPADA"));
+    }
+
+    @Test
+    void actualizarPosicion_conDatosValidos_devuelveMesaActualizada() throws Exception {
+        MesaDto movida = mesaDto();
+        movida.setPosX(42.5);
+        movida.setPosY(67.0);
+        when(mesaService.actualizarPosicion(eq(1L), any())).thenReturn(movida);
+
+        String body = objectMapper.writeValueAsString(Map.of("posX", 42.5, "posY", 67.0));
+
+        mockMvc.perform(patch("/api/mesas/1/posicion")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.posX").value(42.5))
+                .andExpect(jsonPath("$.posY").value(67.0));
+    }
+
+    @Test
+    void actualizarPosicion_fueraDeRango_devuelve400ConDetalleDeCampos() throws Exception {
+        String body = objectMapper.writeValueAsString(Map.of("posX", 150.0, "posY", 50.0));
+
+        mockMvc.perform(patch("/api/mesas/1/posicion")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.campos.posX").exists());
+
+        verify(mesaService, never()).actualizarPosicion(any(), any());
+    }
+
+    @Test
+    void actualizarPosicion_sinPosY_devuelve400ConDetalleDeCampos() throws Exception {
+        String body = objectMapper.writeValueAsString(Map.of("posX", 42.5));
+
+        mockMvc.perform(patch("/api/mesas/1/posicion")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.campos.posY").exists());
+
+        verify(mesaService, never()).actualizarPosicion(any(), any());
     }
 }

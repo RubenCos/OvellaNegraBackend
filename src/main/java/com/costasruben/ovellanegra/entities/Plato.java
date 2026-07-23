@@ -42,6 +42,10 @@ public class Plato {
 
     private String imagenUrl;
 
+    /** Texto libre y opcional: agrupa el menú (ej. "Refrescos", "Cafés") sin depender de un enum fijo. */
+    @Column(length = 60)
+    private String subcategoria;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     @Builder.Default

@@ -1,0 +1,31 @@
+package com.costasruben.ovellanegra.entities;
+
+import jakarta.persistence.*;
+import lombok.*;
+
+/**
+ * Desglose de un Pago: qué línea de comanda y cuántas unidades cubrió.
+ * Sin esto, solo se conoce el importe agregado cobrado en el Ticket y no
+ * hay forma de saber qué platos concretos ya se pagaron al reabrir el
+ * modal de cobro (o desde otro dispositivo).
+ */
+@Entity
+@Table(name = "pago_lineas")
+@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
+public class PagoLinea {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "pago_id")
+    private Pago pago;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "linea_id")
+    private LineaComanda linea;
+
+    @Column(nullable = false)
+    private Integer cantidad;
+}

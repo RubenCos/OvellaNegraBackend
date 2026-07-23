@@ -5,6 +5,7 @@ import com.costasruben.ovellanegra.enums.Responsable;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 @Data
 public class LineaComandaDto {
@@ -16,4 +17,7 @@ public class LineaComandaDto {
     private String observaciones;
     private EstadoLinea estado;
     private Responsable responsable;   // COCINA o BARRA
+    private Integer cantidadCobrada;   // unidades ya pagadas (solo en el contexto de un ticket)
+    private LocalDateTime fechaHora;   // alta de la línea; permite resaltar en cocina las añadidas en un "sigue"
+    private Boolean entregada;         // entrega independiente por responsable (cocina/barra)
 }

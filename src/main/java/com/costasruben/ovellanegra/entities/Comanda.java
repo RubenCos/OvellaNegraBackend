@@ -32,6 +32,16 @@ public class Comanda {
     @Column(length = 300)
     private String notas;
 
+    /**
+     * Distingue "entregada en mesa" (estado=ENTREGADO, la pone el camarero
+     * al servir) de "cobrada y cerrada" (la pone CobroService al completar
+     * el pago). Sin este flag, una comanda servida pero aún no pagada
+     * desaparecía del cálculo del ticket en cuanto se entregaba.
+     */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private Boolean pagada = false;
+
     @OneToMany(mappedBy = "comanda", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     private List<LineaComanda> lineas = new ArrayList<>();

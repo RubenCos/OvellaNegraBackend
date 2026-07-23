@@ -1,6 +1,7 @@
 package com.costasruben.ovellanegra.service;
 
 import com.costasruben.ovellanegra.dto.PagarTicketRequest;
+import com.costasruben.ovellanegra.dto.ReciboDto;
 import com.costasruben.ovellanegra.dto.TicketDto;
 
 public interface CobroService {
@@ -19,4 +20,7 @@ public interface CobroService {
 
     /** Consulta ticket activo por número visible de mesa */
     TicketDto obtenerTicketActivoPorNumero(Integer mesaNumero);
+
+    /** Recibo imprimible de un pago concreto (reimpresión, consulta posterior). */
+    ReciboDto obtenerRecibo(Long pagoId);
 }

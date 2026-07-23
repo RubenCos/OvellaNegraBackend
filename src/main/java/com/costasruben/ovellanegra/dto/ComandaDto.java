@@ -13,6 +13,7 @@ public class ComandaDto {
     private Integer mesaNumero;
     private LocalDateTime fechaHora;
     private EstadoComanda estado;
+    private Boolean pagada;
     private String notas;
     private List<LineaComandaDto> lineas;
 }

@@ -4,12 +4,29 @@ import com.costasruben.ovellanegra.dto.ComandaDto;
 import com.costasruben.ovellanegra.dto.CrearComandaRequest;
 import com.costasruben.ovellanegra.enums.EstadoComanda;
 import com.costasruben.ovellanegra.enums.EstadoLinea;
+import com.costasruben.ovellanegra.enums.Responsable;
 
 import java.util.List;
 
 public interface ComandaService {
     ComandaDto crearComanda(CrearComandaRequest request);
     ComandaDto cambiarEstado(Long comandaId, EstadoComanda nuevoEstado);
+
+    /**
+     * Marca como entregadas las líneas de un responsable (cocina o barra)
+     * dentro de una comanda, independientemente del otro responsable. La
+     * comanda solo pasa a EstadoComanda.ENTREGADO cuando todas sus líneas,
+     * de cualquier responsable, están entregadas.
+     */
+    ComandaDto entregarLineasResponsable(Long comandaId, Responsable responsable);
+
+    /**
+     * Cierra una comanda tras cobrarla: la marca como pagada (deja de
+     * contar para el ticket de la mesa) y, si aún no lo estaba, como
+     * ENTREGADO. Distinto de cambiarEstado(ENTREGADO), que solo significa
+     * "servida en mesa" y no implica que se haya cobrado.
+     */
+    ComandaDto marcarPagada(Long comandaId);
 
     /**
      * Cambia el estado de una línea individual y recalcula el estado

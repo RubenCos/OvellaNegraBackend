@@ -2,6 +2,7 @@ package com.costasruben.ovellanegra.service.impl;
 
 
 import com.costasruben.ovellanegra.dto.MesaDto;
+import com.costasruben.ovellanegra.dto.MesaPosicionRequest;
 import com.costasruben.ovellanegra.entities.Mesa;
 import com.costasruben.ovellanegra.enums.EstadoMesa;
 import com.costasruben.ovellanegra.repository.MesaRepository;
@@ -54,6 +55,15 @@ public class MesaServiceImpl implements MesaService {
         return toDto(mesaRepository.save(mesa));
     }
 
+    @Override
+    @Transactional
+    public MesaDto actualizarPosicion(Long id, MesaPosicionRequest request) {
+        Mesa mesa = findById(id);
+        mesa.setPosX(request.getPosX());
+        mesa.setPosY(request.getPosY());
+        return toDto(mesaRepository.save(mesa));
+    }
+
     // ── helpers ───────────────────────────────────────────────
 
     private Mesa findById(Long id) {
@@ -67,6 +77,8 @@ public class MesaServiceImpl implements MesaService {
         dto.setNumero(m.getNumero());
         dto.setCapacidad(m.getCapacidad());
         dto.setEstado(m.getEstado());
+        dto.setPosX(m.getPosX());
+        dto.setPosY(m.getPosY());
         return dto;
     }
 }

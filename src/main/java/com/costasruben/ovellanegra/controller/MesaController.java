@@ -2,8 +2,10 @@ package com.costasruben.ovellanegra.controller;
 
 
 import com.costasruben.ovellanegra.dto.MesaDto;
+import com.costasruben.ovellanegra.dto.MesaPosicionRequest;
 import com.costasruben.ovellanegra.enums.EstadoMesa;
 import com.costasruben.ovellanegra.service.MesaService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -41,5 +43,10 @@ public class MesaController {
     @PatchMapping("/{id}/estado")
     public MesaDto cambiarEstado(@PathVariable Long id, @RequestParam EstadoMesa estado) {
         return mesaService.cambiarEstado(id, estado);
+    }
+
+    @PatchMapping("/{id}/posicion")
+    public MesaDto actualizarPosicion(@PathVariable Long id, @Valid @RequestBody MesaPosicionRequest request) {
+        return mesaService.actualizarPosicion(id, request);
     }
 }

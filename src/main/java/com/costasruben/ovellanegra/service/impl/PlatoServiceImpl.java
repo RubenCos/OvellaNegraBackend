@@ -45,6 +45,7 @@ public class PlatoServiceImpl implements PlatoService {
                 .categoria(dto.getCategoria())
                 .disponible(dto.getDisponible() != null ? dto.getDisponible() : true)
                 .imagenUrl(dto.getImagenUrl())
+                .subcategoria(dto.getSubcategoria())
                 // Si el frontend envía responsable explícito, se usa; si no, @PrePersist lo deriva
                 .responsable(dto.getResponsable() != null
                         ? dto.getResponsable()
@@ -63,6 +64,7 @@ public class PlatoServiceImpl implements PlatoService {
         plato.setPrecio(dto.getPrecio());
         plato.setCategoria(dto.getCategoria());
         plato.setImagenUrl(dto.getImagenUrl());
+        plato.setSubcategoria(dto.getSubcategoria());
         if (dto.getResponsable() != null) {
             plato.setResponsable(dto.getResponsable());
         }
@@ -102,6 +104,7 @@ public class PlatoServiceImpl implements PlatoService {
         dto.setCategoria(p.getCategoria());
         dto.setDisponible(p.getDisponible());
         dto.setImagenUrl(p.getImagenUrl());
+        dto.setSubcategoria(p.getSubcategoria());
         dto.setResponsable(p.getResponsable());
         dto.setAlergenos(p.getAlergenos());
         return dto;

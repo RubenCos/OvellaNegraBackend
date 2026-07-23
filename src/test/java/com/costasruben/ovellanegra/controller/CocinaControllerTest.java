@@ -4,10 +4,12 @@ import com.costasruben.ovellanegra.dto.ComandaDto;
 import com.costasruben.ovellanegra.dto.CrearComandaRequest;
 import com.costasruben.ovellanegra.enums.EstadoComanda;
 import com.costasruben.ovellanegra.enums.EstadoLinea;
+import com.costasruben.ovellanegra.enums.Responsable;
 import com.costasruben.ovellanegra.service.ComandaService;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -24,6 +26,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(CocinaController.class)
+@AutoConfigureMockMvc(addFilters = false)
 class CocinaControllerTest {
 
     @Autowired
@@ -122,6 +125,16 @@ class CocinaControllerTest {
     }
 
     @Test
+    void entregarLineasResponsable_devuelveComandaActualizada() throws Exception {
+        when(comandaService.entregarLineasResponsable(1L, Responsable.BARRA)).thenReturn(comandaDto());
+
+        mockMvc.perform(patch("/api/comandas/1/entregar").param("responsable", "BARRA"))
+                .andExpect(status().isOk());
+
+        verify(comandaService).entregarLineasResponsable(1L, Responsable.BARRA);
+    }
+
+    @Test
     void cambiarEstadoLinea_devuelveComandaConLineaActualizada() throws Exception {
         when(comandaService.cambiarEstadoLinea(1L, 7L, EstadoLinea.LISTA)).thenReturn(comandaDto());
 
@@ -129,5 +142,30 @@ class CocinaControllerTest {
                 .andExpect(status().isOk());
 
         verify(comandaService).cambiarEstadoLinea(1L, 7L, EstadoLinea.LISTA);
+    }
+
+    @Test
+    void cambiarEstadoLinea_lineaInexistente_devuelve404() throws Exception {
+        when(comandaService.cambiarEstadoLinea(1L, 99L, EstadoLinea.LISTA))
+                .thenThrow(new EntityNotFoundException("Línea no encontrada: 99"));
+
+        mockMvc.perform(patch("/api/comandas/1/lineas/99/estado").param("estado", "LISTA"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void cambiarEstadoLinea_sinEstado_devuelve400() throws Exception {
+        mockMvc.perform(patch("/api/comandas/1/lineas/7/estado"))
+                .andExpect(status().isBadRequest());
+
+        verify(comandaService, never()).cambiarEstadoLinea(anyLong(), anyLong(), any());
+    }
+
+    @Test
+    void cambiarEstadoLinea_estadoInvalido_devuelve400() throws Exception {
+        mockMvc.perform(patch("/api/comandas/1/lineas/7/estado").param("estado", "NO_EXISTE"))
+                .andExpect(status().isBadRequest());
+
+        verify(comandaService, never()).cambiarEstadoLinea(anyLong(), anyLong(), any());
     }
 }

@@ -31,6 +31,10 @@ public class Mesa {
     @Builder.Default
     private EstadoMesa estado = EstadoMesa.LIBRE;
 
+    /** Posición manual en el mapa de Cobros (% del lienzo, 0-100). Null hasta que se arrastra por primera vez. */
+    private Double posX;
+    private Double posY;
+
     @OneToMany(mappedBy = "mesa", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     private List<Comanda> comandas = new ArrayList<>();

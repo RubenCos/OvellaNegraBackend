@@ -20,4 +20,6 @@ public class TicketDto {
     private String metodoPago;
     private Boolean pagado;
     private List<LineaComandaDto> lineas;
+    /** Recibo del pago que se acaba de procesar (solo en la respuesta de pagar()). */
+    private ReciboDto ultimoRecibo;
 }

@@ -6,6 +6,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "lineas_comanda")
@@ -39,4 +40,20 @@ public class LineaComanda {
     @Column(nullable = false)
     @Builder.Default
     private EstadoLinea estado = EstadoLinea.PENDIENTE;
+
+    /** Alta de la línea; null en líneas creadas antes de este campo. */
+    private LocalDateTime fechaHora;
+
+    /**
+     * Entrega independiente por responsable: cocina y barra marcan sus propias
+     * líneas sin depender de que el otro responsable haya terminado.
+     */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private Boolean entregada = false;
+
+    @PrePersist
+    private void prePersist() {
+        if (fechaHora == null) fechaHora = LocalDateTime.now();
+    }
 }

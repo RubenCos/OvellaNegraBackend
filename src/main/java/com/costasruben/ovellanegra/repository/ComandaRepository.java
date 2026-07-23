@@ -11,21 +11,19 @@ import java.util.Optional;
 
 public interface ComandaRepository extends JpaRepository<Comanda, Long> {
 
-    List<Comanda> findByMesaId(Long mesaId);
     List<Comanda> findByEstado(EstadoComanda estado);
 
     /**
-     * Comandas activas para la pantalla de cocina y para el listado de mesas
-     * ocupadas en cobros. Incluye LISTA: una comanda lista pero aún no
-     * entregada sigue ocupando la mesa y debe seguir siendo visible tras
-     * un recargo de página. Solo ENTREGADO (entrega manual o cobro completo)
-     * la retira de ambas pantallas.
+     * Comandas sin cobrar: alimenta tanto la pantalla de cocina (que filtra
+     * las ya ENTREGADO por su cuenta) como el total en vivo de la mesa en
+     * cobros. Se filtra por "pagada", no por estado: una comanda ENTREGADA
+     * (servida en mesa) sigue debiéndose hasta que el cobro la cierra.
      */
     @Query("""
         SELECT DISTINCT c FROM Comanda c
         LEFT JOIN FETCH c.lineas l
         LEFT JOIN FETCH l.plato
-        WHERE c.estado IN ('PENDIENTE','EN_PREPARACION','LISTA')
+        WHERE c.pagada = false
         ORDER BY c.fechaHora ASC
         """)
     List<Comanda> findComandasActivas();
@@ -43,14 +41,19 @@ public interface ComandaRepository extends JpaRepository<Comanda, Long> {
     Optional<Comanda> findByIdWithLineas(@Param("id") Long id);
 
     /**
-     * Comandas activas de una mesa para calcular el ticket.
+     * Comandas de una mesa pendientes de cobro: alimenta tanto el cálculo
+     * del ticket como "Mis pedidos" del cliente. Se filtra por "pagada",
+     * no por estado, y no por mesa+id porque una mesa se reutiliza entre
+     * comensales: una vez cobrada y liberada, sus comandas anteriores no
+     * deben seguir apareciendo como pedidos de quien se siente después.
      */
     @Query("""
         SELECT DISTINCT c FROM Comanda c
         LEFT JOIN FETCH c.lineas l
         LEFT JOIN FETCH l.plato
         WHERE c.mesa.id = :mesaId
-        AND c.estado NOT IN ('ENTREGADO')
+        AND c.pagada = false
+        ORDER BY c.fechaHora ASC
         """)
     List<Comanda> findComandasActivasPorMesa(@Param("mesaId") Long mesaId);
 }

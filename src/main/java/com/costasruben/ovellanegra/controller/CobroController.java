@@ -1,6 +1,7 @@
 package com.costasruben.ovellanegra.controller;
 
 import com.costasruben.ovellanegra.dto.PagarTicketRequest;
+import com.costasruben.ovellanegra.dto.ReciboDto;
 import com.costasruben.ovellanegra.dto.TicketDto;
 import com.costasruben.ovellanegra.service.CobroService;
 import jakarta.validation.Valid;
@@ -30,5 +31,11 @@ public class CobroController {
     @PostMapping("/pagar")
     public TicketDto pagar(@Valid @RequestBody PagarTicketRequest request) {
         return cobroService.pagar(request);
+    }
+
+    /** GET /api/cobro/recibos/{pagoId} — recibo imprimible de un pago (reimpresión) */
+    @GetMapping("/recibos/{pagoId}")
+    public ReciboDto getRecibo(@PathVariable Long pagoId) {
+        return cobroService.obtenerRecibo(pagoId);
     }
 }

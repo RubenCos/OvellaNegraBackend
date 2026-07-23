@@ -2,12 +2,15 @@ package com.costasruben.ovellanegra.dto;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.*;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 @Getter
 @Setter
@@ -29,7 +32,28 @@ public class PagarTicketRequest {
     @JsonAlias({ "pagoTotal", "pagototal" })
     private Boolean pagoTotal;
 
+    /**
+     * Desglose opcional de qué líneas/cantidades cubre este cobro. Sin esto
+     * solo se conoce el importe agregado y no hay forma de saber, al
+     * reabrir el modal de cobro, qué platos concretos ya se pagaron.
+     */
+    @Valid
+    private List<LineaPagoRequest> lineas;
+
     public boolean isPagoTotal() {
         return Boolean.TRUE.equals(pagoTotal);
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class LineaPagoRequest {
+        @NotNull
+        private Long lineaId;
+
+        @NotNull
+        @Min(1)
+        private Integer cantidad;
     }
 }

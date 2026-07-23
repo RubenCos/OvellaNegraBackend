@@ -17,6 +17,7 @@ public class PlatoDto {
     private CategoriaPlato categoria;
     private Boolean disponible;
     private String imagenUrl;
+    private String subcategoria;
     private Responsable responsable;   // ← nuevo
     private Set<Alergeno> alergenos;
 }
