@@ -61,6 +61,19 @@ class CartaControllerTest {
     }
 
     @Test
+    void getTodas_devuelvePlatosDisponiblesYNoDisponibles() throws Exception {
+        PlatoDto noDisponible = platoDto();
+        noDisponible.setId(2L);
+        noDisponible.setDisponible(false);
+        when(platoService.obtenerTodos()).thenReturn(List.of(platoDto(), noDisponible));
+
+        mockMvc.perform(get("/api/carta/admin/todas"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[1].disponible").value(false));
+    }
+
+    @Test
     void getPorCategoria_filtraPorCategoria() throws Exception {
         when(platoService.obtenerPorCategoria(CategoriaPlato.BEBIDA)).thenReturn(List.of());
 
@@ -160,5 +173,21 @@ class CartaControllerTest {
                 .andExpect(status().isNoContent());
 
         verify(platoService).eliminar(1L);
+    }
+
+    @Test
+    void raciones_devuelve204YActualizaElServicio() throws Exception {
+        mockMvc.perform(patch("/api/carta/1/raciones").param("cantidad", "15.0"))
+                .andExpect(status().isNoContent());
+
+        verify(platoService).actualizarRaciones(1L, new BigDecimal("15.0"));
+    }
+
+    @Test
+    void raciones_sinCantidad_pasaNullParaBorrarElLimite() throws Exception {
+        mockMvc.perform(patch("/api/carta/1/raciones"))
+                .andExpect(status().isNoContent());
+
+        verify(platoService).actualizarRaciones(1L, null);
     }
 }

@@ -46,6 +46,20 @@ public class Plato {
     @Column(length = 60)
     private String subcategoria;
 
+    /**
+     * Raciones que quedan hoy. Null = sin límite (control manual vía {@link #disponible}).
+     * Lo fija el encargado a mano cada día; no hay reinicio automático.
+     */
+    @Column(precision = 6, scale = 1)
+    private BigDecimal racionesDisponibles;
+
+    @Column(nullable = false)
+    @Builder.Default
+    private Boolean permiteMediaRacion = false;
+
+    @Column(precision = 8, scale = 2)
+    private BigDecimal precioMediaRacion;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     @Builder.Default

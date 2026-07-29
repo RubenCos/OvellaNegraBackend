@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @RestController
@@ -22,6 +23,12 @@ public class CartaController {
     @GetMapping
     public List<PlatoDto> getCarta() {
         return platoService.obtenerCarta();
+    }
+
+    /** GET /api/carta/admin/todas — todos los platos, incluidos los no disponibles (gestión) */
+    @GetMapping("/admin/todas")
+    public List<PlatoDto> getTodas() {
+        return platoService.obtenerTodos();
     }
 
     /** GET /api/carta/categoria/{cat} */
@@ -52,6 +59,13 @@ public class CartaController {
     @PatchMapping("/{id}/disponibilidad")
     public ResponseEntity<Void> disponibilidad(@PathVariable Long id, @RequestParam boolean disponible) {
         platoService.cambiarDisponibilidad(id, disponible);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** PATCH /api/carta/{id}/raciones — fija las raciones disponibles hoy (null = sin límite) */
+    @PatchMapping("/{id}/raciones")
+    public ResponseEntity<Void> raciones(@PathVariable Long id, @RequestParam(required = false) BigDecimal cantidad) {
+        platoService.actualizarRaciones(id, cantidad);
         return ResponseEntity.noContent().build();
     }
 

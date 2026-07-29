@@ -11,6 +11,7 @@ import com.costasruben.ovellanegra.enums.EstadoComanda;
 import com.costasruben.ovellanegra.enums.EstadoLinea;
 import com.costasruben.ovellanegra.enums.EstadoMesa;
 import com.costasruben.ovellanegra.enums.Responsable;
+import com.costasruben.ovellanegra.enums.TamanoRacion;
 import com.costasruben.ovellanegra.exception.RestauranteException;
 import com.costasruben.ovellanegra.repository.*;
 import com.costasruben.ovellanegra.service.InventarioService;
@@ -50,6 +51,28 @@ class ComandaServiceImplTest {
     private Plato plato(boolean disponible) {
         return Plato.builder().id(3L).nombre("Croquetas").precio(new BigDecimal("8.50"))
                 .categoria(CategoriaPlato.ENTRANTE).disponible(disponible).build();
+    }
+
+    private Plato platoConRaciones(BigDecimal raciones) {
+        return Plato.builder().id(3L).nombre("Sugerencia del día").precio(new BigDecimal("8.50"))
+                .categoria(CategoriaPlato.SUGERENCIA).disponible(true).racionesDisponibles(raciones).build();
+    }
+
+    private Plato platoConMedia(boolean permiteMediaRacion) {
+        return Plato.builder().id(3L).nombre("Croquetas").precio(new BigDecimal("8.50"))
+                .precioMediaRacion(new BigDecimal("4.50")).permiteMediaRacion(permiteMediaRacion)
+                .categoria(CategoriaPlato.ENTRANTE).disponible(true).build();
+    }
+
+    private CrearComandaRequest requestConTamano(TamanoRacion tamano, int cantidad) {
+        CrearComandaRequest.LineaRequest linea = new CrearComandaRequest.LineaRequest();
+        linea.setPlatoId(3L);
+        linea.setCantidad(cantidad);
+        linea.setTamano(tamano);
+        CrearComandaRequest req = new CrearComandaRequest();
+        req.setMesaId(10L);
+        req.setLineas(List.of(linea));
+        return req;
     }
 
     private CrearComandaRequest request() {
@@ -178,5 +201,58 @@ class ComandaServiceImplTest {
         ComandaDto dto = comandaService.entregarLineasResponsable(99L, Responsable.BARRA);
 
         assertThat(dto.getEstado()).isEqualTo(EstadoComanda.ENTREGADO);
+    }
+
+    @Test
+    void crearComanda_racionEntera_descuenta1DelContador() {
+        Plato plato = platoConRaciones(new BigDecimal("15.0"));
+        when(mesaRepository.findById(10L)).thenReturn(java.util.Optional.of(mesa(EstadoMesa.OCUPADA)));
+        when(platoRepository.findById(3L)).thenReturn(java.util.Optional.of(plato));
+        when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        comandaService.crearComanda(requestConTamano(TamanoRacion.ENTERA, 2));
+
+        assertThat(plato.getRacionesDisponibles()).isEqualByComparingTo("13.0");
+        assertThat(plato.getDisponible()).isTrue();
+        verify(platoRepository).save(plato);
+    }
+
+    @Test
+    void crearComanda_mediaRacion_descuentaMitadYUsaPrecioMedia() {
+        Plato plato = platoConMedia(true);
+        plato.setRacionesDisponibles(new BigDecimal("5.0"));
+        when(mesaRepository.findById(10L)).thenReturn(java.util.Optional.of(mesa(EstadoMesa.OCUPADA)));
+        when(platoRepository.findById(3L)).thenReturn(java.util.Optional.of(plato));
+        when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        ComandaDto dto = comandaService.crearComanda(requestConTamano(TamanoRacion.MEDIA, 1));
+
+        assertThat(plato.getRacionesDisponibles()).isEqualByComparingTo("4.5");
+        assertThat(dto.getLineas().get(0).getPrecioUnitario()).isEqualByComparingTo("4.50");
+        assertThat(dto.getLineas().get(0).getTamano()).isEqualTo(TamanoRacion.MEDIA);
+    }
+
+    @Test
+    void crearComanda_mediaRacionNoPermitida_lanzaExcepcion() {
+        when(mesaRepository.findById(10L)).thenReturn(java.util.Optional.of(mesa(EstadoMesa.OCUPADA)));
+        when(platoRepository.findById(3L)).thenReturn(java.util.Optional.of(platoConMedia(false)));
+
+        assertThatThrownBy(() -> comandaService.crearComanda(requestConTamano(TamanoRacion.MEDIA, 1)))
+                .isInstanceOf(RestauranteException.class);
+    }
+
+    @Test
+    void crearComanda_pideMasDeLoQueQueda_ajustaCantidadYAgotaElPlato() {
+        Plato plato = platoConRaciones(new BigDecimal("2.0"));
+        when(mesaRepository.findById(10L)).thenReturn(java.util.Optional.of(mesa(EstadoMesa.OCUPADA)));
+        when(platoRepository.findById(3L)).thenReturn(java.util.Optional.of(plato));
+        when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        ComandaDto dto = comandaService.crearComanda(requestConTamano(TamanoRacion.ENTERA, 3));
+
+        assertThat(dto.getLineas().get(0).getCantidad()).isEqualTo(2);
+        assertThat(plato.getRacionesDisponibles()).isEqualByComparingTo("0.0");
+        assertThat(plato.getDisponible()).isFalse();
+        assertThat(dto.getAvisos()).hasSize(1);
     }
 }

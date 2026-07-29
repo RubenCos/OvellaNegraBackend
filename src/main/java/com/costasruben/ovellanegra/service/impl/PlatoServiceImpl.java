@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Set;
 
@@ -23,6 +24,11 @@ public class PlatoServiceImpl implements PlatoService {
     @Override
     public List<PlatoDto> obtenerCarta() {
         return platoRepository.findByDisponibleTrue().stream().map(this::toDto).toList();
+    }
+
+    @Override
+    public List<PlatoDto> obtenerTodos() {
+        return platoRepository.findAll().stream().map(this::toDto).toList();
     }
 
     @Override
@@ -51,6 +57,8 @@ public class PlatoServiceImpl implements PlatoService {
                         ? dto.getResponsable()
                         : (dto.getCategoria() == CategoriaPlato.BEBIDA ? Responsable.BARRA : Responsable.COCINA))
                 .alergenos(dto.getAlergenos() != null ? dto.getAlergenos() : Set.of())
+                .permiteMediaRacion(dto.getPermiteMediaRacion() != null ? dto.getPermiteMediaRacion() : false)
+                .precioMediaRacion(dto.getPrecioMediaRacion())
                 .build();
         return toDto(platoRepository.save(plato));
     }
@@ -71,6 +79,8 @@ public class PlatoServiceImpl implements PlatoService {
         if (dto.getAlergenos() != null) {
             plato.setAlergenos(dto.getAlergenos());
         }
+        plato.setPermiteMediaRacion(dto.getPermiteMediaRacion() != null ? dto.getPermiteMediaRacion() : false);
+        plato.setPrecioMediaRacion(dto.getPrecioMediaRacion());
         return toDto(platoRepository.save(plato));
     }
 
@@ -79,6 +89,22 @@ public class PlatoServiceImpl implements PlatoService {
     public void cambiarDisponibilidad(Long id, boolean disponible) {
         Plato plato = findById(id);
         plato.setDisponible(disponible);
+        platoRepository.save(plato);
+    }
+
+    /**
+     * Fija las raciones disponibles hoy (lo hace el encargado a mano, sin
+     * reinicio automático). Un valor > 0 reactiva el plato en la carta; 0 lo
+     * oculta. Null borra el límite y devuelve el control a `disponible` manual.
+     */
+    @Override
+    @Transactional
+    public void actualizarRaciones(Long id, BigDecimal raciones) {
+        Plato plato = findById(id);
+        plato.setRacionesDisponibles(raciones);
+        if (raciones != null) {
+            plato.setDisponible(raciones.compareTo(BigDecimal.ZERO) > 0);
+        }
         platoRepository.save(plato);
     }
 
@@ -107,6 +133,9 @@ public class PlatoServiceImpl implements PlatoService {
         dto.setSubcategoria(p.getSubcategoria());
         dto.setResponsable(p.getResponsable());
         dto.setAlergenos(p.getAlergenos());
+        dto.setRacionesDisponibles(p.getRacionesDisponibles());
+        dto.setPermiteMediaRacion(p.getPermiteMediaRacion());
+        dto.setPrecioMediaRacion(p.getPrecioMediaRacion());
         return dto;
     }
 }

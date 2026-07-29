@@ -20,4 +20,7 @@ public class PlatoDto {
     private String subcategoria;
     private Responsable responsable;   // ← nuevo
     private Set<Alergeno> alergenos;
+    private BigDecimal racionesDisponibles;
+    private Boolean permiteMediaRacion;
+    private BigDecimal precioMediaRacion;
 }

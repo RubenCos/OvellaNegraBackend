@@ -16,4 +16,6 @@ public class ComandaDto {
     private Boolean pagada;
     private String notas;
     private List<LineaComandaDto> lineas;
+    /** Avisos de ajustes hechos por falta de raciones disponibles (vacío si no hubo ninguno). */
+    private List<String> avisos;
 }

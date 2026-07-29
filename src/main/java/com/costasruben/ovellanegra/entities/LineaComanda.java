@@ -1,6 +1,7 @@
 package com.costasruben.ovellanegra.entities;
 
 import com.costasruben.ovellanegra.enums.EstadoLinea;
+import com.costasruben.ovellanegra.enums.TamanoRacion;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
 import lombok.*;
@@ -35,6 +36,11 @@ public class LineaComanda {
 
     @Column(length = 200)
     private String observaciones;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    @Builder.Default
+    private TamanoRacion tamano = TamanoRacion.ENTERA;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)

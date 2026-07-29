@@ -2,6 +2,7 @@ package com.costasruben.ovellanegra.dto;
 
 import com.costasruben.ovellanegra.enums.EstadoLinea;
 import com.costasruben.ovellanegra.enums.Responsable;
+import com.costasruben.ovellanegra.enums.TamanoRacion;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -13,6 +14,7 @@ public class LineaComandaDto {
     private Long platoId;
     private String platoNombre;
     private Integer cantidad;
+    private TamanoRacion tamano;
     private BigDecimal precioUnitario;
     private String observaciones;
     private EstadoLinea estado;

@@ -1,6 +1,7 @@
 package com.costasruben.ovellanegra.service.impl;
 
 
+import com.costasruben.ovellanegra.enums.TamanoRacion;
 import com.costasruben.ovellanegra.service.InventarioService;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,6 +13,7 @@ import com.costasruben.ovellanegra.repository.*;
 import com.costasruben.ovellanegra.entities.*;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 
 @Slf4j
@@ -95,9 +97,12 @@ public class InventarioServiceImpl implements InventarioService {
             }
 
             for (PlatoIngrediente pi : ingredientes) {
-                Inventario inv   = pi.getIngrediente();
-                BigDecimal consumo = pi.getCantidadUsada()
-                        .multiply(BigDecimal.valueOf(linea.getCantidad()));
+                Inventario inv = pi.getIngrediente();
+                BigDecimal cantidadUsada = pi.getCantidadUsada();
+                if (linea.getTamano() == TamanoRacion.MEDIA) {
+                    cantidadUsada = cantidadUsada.divide(BigDecimal.valueOf(2), cantidadUsada.scale(), RoundingMode.HALF_UP);
+                }
+                BigDecimal consumo = cantidadUsada.multiply(BigDecimal.valueOf(linea.getCantidad()));
 
                 BigDecimal antes  = inv.getCantidad();
                 BigDecimal nuevo  = antes.subtract(consumo).max(BigDecimal.ZERO);

@@ -7,6 +7,7 @@ import com.costasruben.ovellanegra.enums.EstadoComanda;
 import com.costasruben.ovellanegra.enums.EstadoLinea;
 import com.costasruben.ovellanegra.enums.EstadoMesa;
 import com.costasruben.ovellanegra.enums.Responsable;
+import com.costasruben.ovellanegra.enums.TamanoRacion;
 import com.costasruben.ovellanegra.exception.RestauranteException;
 import com.costasruben.ovellanegra.service.ComandaService;
 import com.costasruben.ovellanegra.service.InventarioService;
@@ -19,6 +20,9 @@ import com.costasruben.ovellanegra.repository.*;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.List;
 
 @Slf4j
@@ -56,8 +60,9 @@ public class ComandaServiceImpl implements ComandaService {
                     : comanda.getNotas() + " | " + request.getNotas());
         }
 
+        List<String> avisos = new ArrayList<>();
         for (CrearComandaRequest.LineaRequest lr : request.getLineas()) {
-            comanda.getLineas().add(construirLinea(comanda, lr));
+            comanda.getLineas().add(construirLinea(comanda, lr, avisos));
         }
 
         if (!esNueva) {
@@ -71,20 +76,51 @@ public class ComandaServiceImpl implements ComandaService {
         }
 
         ComandaDto dto = toDto(saved);
+        dto.setAvisos(avisos);
         messagingTemplate.convertAndSend("/topic/cocina", dto);
         messagingTemplate.convertAndSend("/topic/mesa/" + mesa.getId(), dto);
         log.info("{} #{} enviada a cocina — mesa {}", esNueva ? "Comanda" : "Sigue sobre comanda", saved.getId(), mesa.getNumero());
         return dto;
     }
 
-    private LineaComanda construirLinea(Comanda comanda, CrearComandaRequest.LineaRequest lr) {
+    private LineaComanda construirLinea(Comanda comanda, CrearComandaRequest.LineaRequest lr, List<String> avisos) {
         Plato plato = platoRepository.findById(lr.getPlatoId())
                 .orElseThrow(() -> new EntityNotFoundException("Plato no encontrado: " + lr.getPlatoId()));
         if (!plato.getDisponible())
             throw new RestauranteException("El plato '" + plato.getNombre() + "' no está disponible.");
+
+        TamanoRacion tamano = lr.getTamano() != null ? lr.getTamano() : TamanoRacion.ENTERA;
+        if (tamano == TamanoRacion.MEDIA && !Boolean.TRUE.equals(plato.getPermiteMediaRacion()))
+            throw new RestauranteException("El plato '" + plato.getNombre() + "' no admite media ración.");
+
+        BigDecimal multiplicador = tamano == TamanoRacion.MEDIA ? new BigDecimal("0.5") : BigDecimal.ONE;
+        int cantidadFinal = lr.getCantidad();
+
+        if (plato.getRacionesDisponibles() != null) {
+            BigDecimal restante = plato.getRacionesDisponibles();
+            BigDecimal solicitado = multiplicador.multiply(BigDecimal.valueOf(lr.getCantidad()));
+
+            if (solicitado.compareTo(restante) > 0) {
+                cantidadFinal = restante.divide(multiplicador, 0, RoundingMode.FLOOR).intValue();
+                if (cantidadFinal <= 0)
+                    throw new RestauranteException("El plato '" + plato.getNombre() + "' no está disponible.");
+                avisos.add("Solo quedaban " + restante + " raciones de '" + plato.getNombre() + "', se han ajustado.");
+            }
+
+            BigDecimal descuento = multiplicador.multiply(BigDecimal.valueOf(cantidadFinal));
+            BigDecimal nuevoRestante = restante.subtract(descuento).max(BigDecimal.ZERO);
+            plato.setRacionesDisponibles(nuevoRestante);
+            if (nuevoRestante.compareTo(BigDecimal.ZERO) <= 0) {
+                plato.setDisponible(false);
+            }
+            platoRepository.save(plato);
+        }
+
+        BigDecimal precioUnitario = tamano == TamanoRacion.MEDIA ? plato.getPrecioMediaRacion() : plato.getPrecio();
+
         return LineaComanda.builder()
-                .comanda(comanda).plato(plato).cantidad(lr.getCantidad())
-                .precioUnitario(plato.getPrecio()).observaciones(lr.getObservaciones())
+                .comanda(comanda).plato(plato).cantidad(cantidadFinal).tamano(tamano)
+                .precioUnitario(precioUnitario).observaciones(lr.getObservaciones())
                 .estado(EstadoLinea.PENDIENTE).build();
     }
 
@@ -212,6 +248,7 @@ public class ComandaServiceImpl implements ComandaService {
         dto.setPlatoId(l.getPlato().getId());
         dto.setPlatoNombre(l.getPlato().getNombre());
         dto.setCantidad(l.getCantidad());
+        dto.setTamano(l.getTamano());
         dto.setPrecioUnitario(l.getPrecioUnitario());
         dto.setObservaciones(l.getObservaciones());
         dto.setEstado(l.getEstado());
