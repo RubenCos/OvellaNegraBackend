@@ -16,15 +16,16 @@ import com.costasruben.ovellanegra.exception.RestauranteException;
 import com.costasruben.ovellanegra.repository.*;
 import com.costasruben.ovellanegra.service.InventarioService;
 import jakarta.persistence.EntityNotFoundException;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -41,8 +42,15 @@ class ComandaServiceImplTest {
     @Mock private InventarioService inventarioService;
     @Mock private SimpMessagingTemplate messagingTemplate;
 
-    @InjectMocks
+    // Optional<InventarioService> no se puede resolver via @InjectMocks (el mock es de
+    // tipo InventarioService, no Optional<InventarioService>), así que se construye a mano.
     private ComandaServiceImpl comandaService;
+
+    @BeforeEach
+    void setUp() {
+        comandaService = new ComandaServiceImpl(comandaRepository, mesaRepository, platoRepository,
+                lineaComandaRepository, Optional.of(inventarioService), messagingTemplate);
+    }
 
     private Mesa mesa(EstadoMesa estado) {
         return Mesa.builder().id(10L).numero(5).capacidad(4).estado(estado).build();
@@ -254,5 +262,31 @@ class ComandaServiceImplTest {
         assertThat(plato.getRacionesDisponibles()).isEqualByComparingTo("0.0");
         assertThat(plato.getDisponible()).isFalse();
         assertThat(dto.getAvisos()).hasSize(1);
+    }
+
+    @Test
+    void cambiarEstado_aLista_conModuloInventarioActivo_descuentaStock() {
+        Comanda comanda = Comanda.builder().id(50L).mesa(mesa(EstadoMesa.OCUPADA)).estado(EstadoComanda.EN_PREPARACION).build();
+        when(comandaRepository.findByIdWithLineas(50L)).thenReturn(java.util.Optional.of(comanda));
+        when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        ComandaDto dto = comandaService.cambiarEstado(50L, EstadoComanda.LISTA);
+
+        assertThat(dto.getEstado()).isEqualTo(EstadoComanda.LISTA);
+        verify(inventarioService).descontarStockPorComanda(50L);
+    }
+
+    @Test
+    void cambiarEstado_aLista_conModuloInventarioDesactivado_noLanzaExcepcionYNoLlamaAlServicio() {
+        ComandaServiceImpl serviceSinInventario = new ComandaServiceImpl(comandaRepository, mesaRepository,
+                platoRepository, lineaComandaRepository, Optional.empty(), messagingTemplate);
+        Comanda comanda = Comanda.builder().id(51L).mesa(mesa(EstadoMesa.OCUPADA)).estado(EstadoComanda.EN_PREPARACION).build();
+        when(comandaRepository.findByIdWithLineas(51L)).thenReturn(java.util.Optional.of(comanda));
+        when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        ComandaDto dto = serviceSinInventario.cambiarEstado(51L, EstadoComanda.LISTA);
+
+        assertThat(dto.getEstado()).isEqualTo(EstadoComanda.LISTA);
+        verifyNoInteractions(inventarioService);
     }
 }

@@ -4,6 +4,7 @@ package com.costasruben.ovellanegra.controller;
 import com.costasruben.ovellanegra.entities.Inventario;
 import com.costasruben.ovellanegra.service.InventarioService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -16,6 +17,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/inventario")
 @RequiredArgsConstructor
+@ConditionalOnProperty(prefix = "app.modulo-inventario", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class InventarioController {
 
     private final InventarioService inventarioService;

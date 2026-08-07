@@ -7,26 +7,31 @@
   {
     "name": "restaurante.codigo",
     "type": "java.lang.String",
-    "description": "A description for 'restaurante.codigo'"
+    "description": "Código identificador del restaurante que el backoffice envía en POST /api/auth/login junto con el PIN. Ver AuthController."
   },
   {
     "name": "jwt.secret",
     "type": "java.lang.String",
-    "description": "A description for 'jwt.secret'"
+    "description": "Clave secreta HMAC usada para firmar y verificar los JWT emitidos en el login. No debe versionarse; se inyecta vía variable de entorno. Ver JwtService."
   },
   {
     "name": "app.upload-dir",
     "type": "java.lang.String",
-    "description": "A description for 'app.upload-dir'"
+    "description": "Directorio donde se guardan las imágenes subidas de platos e ingredientes a través de /api/media. Ver MediaController y WebConfig."
   },
   {
     "name": "jwt.expiration-ms",
-    "type": "java.lang.String",
-    "description": "A description for 'jwt.expiration-ms'"
+    "type": "java.lang.Long",
+    "description": "Tiempo de validez, en milisegundos, del JWT emitido al iniciar sesión en el backoffice. Ver JwtService."
   },
   {
     "name": "restaurante.pin-hash",
     "type": "java.lang.String",
-    "description": "A description for 'restaurante.pin-hash'"
+    "description": "Hash bcrypt del PIN de acceso al backoffice, contra el que se verifica el PIN en texto plano enviado en el login. Ver AuthController."
+  },
+  {
+    "name": "app.modulo-inventario.enabled",
+    "type": "java.lang.Boolean",
+    "description": "Activa o desactiva el módulo de inventariado (ingredientes + recetas). Si es false, /api/inventario y /api/plato-ingredientes dejan de existir (404) y no se descuenta stock al completar comandas; la gestión de carta (platos y raciones) no se ve afectada. Requiere reiniciar el backend al cambiarlo."
   }
 ]}

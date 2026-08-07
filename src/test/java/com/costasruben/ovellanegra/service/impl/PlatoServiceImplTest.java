@@ -91,7 +91,7 @@ class PlatoServiceImplTest {
         Plato agotado = plato();
         agotado.setId(4L);
         agotado.setDisponible(false);
-        when(platoRepository.findAll()).thenReturn(List.of(disponible, agotado));
+        when(platoRepository.findAllConAlergenos()).thenReturn(List.of(disponible, agotado));
 
         List<PlatoDto> todos = platoService.obtenerTodos();
 

@@ -4,6 +4,7 @@ package com.costasruben.ovellanegra.controller;
 import com.costasruben.ovellanegra.entities.PlatoIngrediente;
 import com.costasruben.ovellanegra.service.PlatoIngredienteService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -15,6 +16,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/plato-ingredientes")
 @RequiredArgsConstructor
+@ConditionalOnProperty(prefix = "app.modulo-inventario", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class PlatoIngredienteController {
 
     private final PlatoIngredienteService service;

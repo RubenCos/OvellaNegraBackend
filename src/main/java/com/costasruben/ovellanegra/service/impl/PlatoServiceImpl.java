@@ -23,17 +23,17 @@ public class PlatoServiceImpl implements PlatoService {
 
     @Override
     public List<PlatoDto> obtenerCarta() {
-        return platoRepository.findByDisponibleTrue().stream().map(this::toDto).toList();
+        return platoRepository.findByDisponibleTrueConAlergenos().stream().map(this::toDto).toList();
     }
 
     @Override
     public List<PlatoDto> obtenerTodos() {
-        return platoRepository.findAll().stream().map(this::toDto).toList();
+        return platoRepository.findAllConAlergenos().stream().map(this::toDto).toList();
     }
 
     @Override
     public List<PlatoDto> obtenerPorCategoria(CategoriaPlato categoria) {
-        return platoRepository.findByCategoriaAndDisponibleTrue(categoria).stream().map(this::toDto).toList();
+        return platoRepository.findByCategoriaAndDisponibleTrueConAlergenos(categoria).stream().map(this::toDto).toList();
     }
 
     @Override

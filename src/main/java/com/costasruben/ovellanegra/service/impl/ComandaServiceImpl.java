@@ -24,6 +24,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 @Slf4j
 @Service
@@ -34,7 +35,9 @@ public class ComandaServiceImpl implements ComandaService {
     private final MesaRepository         mesaRepository;
     private final PlatoRepository        platoRepository;
     private final LineaComandaRepository lineaComandaRepository;
-    private final InventarioService      inventarioService;
+    // Optional: el modulo de inventario puede estar desactivado (app.modulo-inventario.enabled=false),
+    // en cuyo caso no hay bean InventarioService y el descuento de stock simplemente se omite.
+    private final Optional<InventarioService> inventarioService;
     private final SimpMessagingTemplate  messagingTemplate;
 
     @Override
@@ -143,8 +146,8 @@ public class ComandaServiceImpl implements ComandaService {
         Comanda saved = comandaRepository.save(comanda);
 
         if (estadoAnterior != EstadoComanda.LISTA && estadoNuevo == EstadoComanda.LISTA) {
-            inventarioService.descontarStockPorComanda(comandaId);
-            log.info("Comanda #{} completada — stock descontado", comandaId);
+            inventarioService.ifPresent(s -> s.descontarStockPorComanda(comandaId));
+            log.info("Comanda #{} completada", comandaId);
         }
 
         ComandaDto dto = toDto(saved);
@@ -206,7 +209,7 @@ public class ComandaServiceImpl implements ComandaService {
         EstadoComanda anterior = comanda.getEstado();
         comanda.setEstado(nuevoEstado);
         if (anterior != EstadoComanda.LISTA && nuevoEstado == EstadoComanda.LISTA)
-            inventarioService.descontarStockPorComanda(comandaId);
+            inventarioService.ifPresent(s -> s.descontarStockPorComanda(comandaId));
         Comanda saved = comandaRepository.save(comanda);
         ComandaDto dto = toDto(saved);
         messagingTemplate.convertAndSend("/topic/cocina", dto);

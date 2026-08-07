@@ -10,6 +10,7 @@ import com.costasruben.ovellanegra.repository.PlatoRepository;
 import com.costasruben.ovellanegra.service.PlatoIngredienteService;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,6 +19,7 @@ import java.util.List;
 
 @Service
 @RequiredArgsConstructor
+@ConditionalOnProperty(prefix = "app.modulo-inventario", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class PlatoIngredienteServiceImpl implements PlatoIngredienteService {
 
     private final PlatoIngredienteRepository platoIngredienteRepository;
