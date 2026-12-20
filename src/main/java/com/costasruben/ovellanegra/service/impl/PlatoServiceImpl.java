@@ -6,6 +6,7 @@ import com.costasruben.ovellanegra.enums.CategoriaPlato;
 import com.costasruben.ovellanegra.enums.Responsable;
 import com.costasruben.ovellanegra.repository.PlatoRepository;
 import com.costasruben.ovellanegra.service.PlatoService;
+import com.costasruben.ovellanegra.service.TiempoRealPublisher;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -20,6 +21,7 @@ import java.util.Set;
 public class PlatoServiceImpl implements PlatoService {
 
     private final PlatoRepository platoRepository;
+    private final TiempoRealPublisher tiempoReal;
 
     @Override
     public List<PlatoDto> obtenerCarta() {
@@ -90,6 +92,7 @@ public class PlatoServiceImpl implements PlatoService {
         Plato plato = findById(id);
         plato.setDisponible(disponible);
         platoRepository.save(plato);
+        tiempoReal.plato(plato);
     }
 
     /**
@@ -106,6 +109,7 @@ public class PlatoServiceImpl implements PlatoService {
             plato.setDisponible(raciones.compareTo(BigDecimal.ZERO) > 0);
         }
         platoRepository.save(plato);
+        tiempoReal.plato(plato);
     }
 
     @Override

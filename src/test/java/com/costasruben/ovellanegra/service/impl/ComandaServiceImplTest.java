@@ -15,17 +15,17 @@ import com.costasruben.ovellanegra.enums.TamanoRacion;
 import com.costasruben.ovellanegra.exception.RestauranteException;
 import com.costasruben.ovellanegra.repository.*;
 import com.costasruben.ovellanegra.service.InventarioService;
+import com.costasruben.ovellanegra.service.TiempoRealPublisher;
+import com.costasruben.ovellanegra.tenant.ModuloInventarioGuard;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -40,16 +40,15 @@ class ComandaServiceImplTest {
     @Mock private PlatoRepository platoRepository;
     @Mock private LineaComandaRepository lineaComandaRepository;
     @Mock private InventarioService inventarioService;
-    @Mock private SimpMessagingTemplate messagingTemplate;
+    @Mock private ModuloInventarioGuard moduloInventario;
+    @Mock private TiempoRealPublisher tiempoReal;
 
-    // Optional<InventarioService> no se puede resolver via @InjectMocks (el mock es de
-    // tipo InventarioService, no Optional<InventarioService>), así que se construye a mano.
     private ComandaServiceImpl comandaService;
 
     @BeforeEach
     void setUp() {
         comandaService = new ComandaServiceImpl(comandaRepository, mesaRepository, platoRepository,
-                lineaComandaRepository, Optional.of(inventarioService), messagingTemplate);
+                lineaComandaRepository, inventarioService, moduloInventario, tiempoReal);
     }
 
     private Mesa mesa(EstadoMesa estado) {
@@ -223,6 +222,20 @@ class ComandaServiceImplTest {
         assertThat(plato.getRacionesDisponibles()).isEqualByComparingTo("13.0");
         assertThat(plato.getDisponible()).isTrue();
         verify(platoRepository).save(plato);
+        // La carta del cliente se entera en directo del nuevo contador.
+        verify(tiempoReal).plato(plato);
+    }
+
+    @Test
+    void crearComanda_platoSinLimiteDeRaciones_noPublicaEnCarta() {
+        when(mesaRepository.findById(10L)).thenReturn(java.util.Optional.of(mesa(EstadoMesa.OCUPADA)));
+        when(platoRepository.findById(3L)).thenReturn(java.util.Optional.of(plato(true)));
+        when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        comandaService.crearComanda(requestConTamano(TamanoRacion.ENTERA, 2));
+
+        verify(tiempoReal, never()).plato(any());
+        verify(tiempoReal).comanda(any());
     }
 
     @Test
@@ -270,21 +283,23 @@ class ComandaServiceImplTest {
         when(comandaRepository.findByIdWithLineas(50L)).thenReturn(java.util.Optional.of(comanda));
         when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
+        when(moduloInventario.habilitado()).thenReturn(true);
+
         ComandaDto dto = comandaService.cambiarEstado(50L, EstadoComanda.LISTA);
 
         assertThat(dto.getEstado()).isEqualTo(EstadoComanda.LISTA);
         verify(inventarioService).descontarStockPorComanda(50L);
+        verify(tiempoReal).comanda(dto);
     }
 
     @Test
     void cambiarEstado_aLista_conModuloInventarioDesactivado_noLanzaExcepcionYNoLlamaAlServicio() {
-        ComandaServiceImpl serviceSinInventario = new ComandaServiceImpl(comandaRepository, mesaRepository,
-                platoRepository, lineaComandaRepository, Optional.empty(), messagingTemplate);
+        when(moduloInventario.habilitado()).thenReturn(false);
         Comanda comanda = Comanda.builder().id(51L).mesa(mesa(EstadoMesa.OCUPADA)).estado(EstadoComanda.EN_PREPARACION).build();
         when(comandaRepository.findByIdWithLineas(51L)).thenReturn(java.util.Optional.of(comanda));
         when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        ComandaDto dto = serviceSinInventario.cambiarEstado(51L, EstadoComanda.LISTA);
+        ComandaDto dto = comandaService.cambiarEstado(51L, EstadoComanda.LISTA);
 
         assertThat(dto.getEstado()).isEqualTo(EstadoComanda.LISTA);
         verifyNoInteractions(inventarioService);

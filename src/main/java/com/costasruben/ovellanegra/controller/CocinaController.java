@@ -12,7 +12,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.handler.annotation.MessageMapping;
-import org.springframework.messaging.handler.annotation.SendTo;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -80,10 +79,10 @@ public class CocinaController {
 
     // ── WebSocket (STOMP) ─────────────────────────────────────
 
+    /** El servicio ya publica el cambio en /topic/{rid}/cocina; el tenant lo fija StompTenantInterceptor. */
     @MessageMapping("/cocina/confirmar")
-    @SendTo("/topic/cocina")
-    public ComandaDto confirmarViaWs(ConfirmarEstadoMessage msg) {
-        return comandaService.cambiarEstado(msg.comandaId(), msg.estado());
+    public void confirmarViaWs(ConfirmarEstadoMessage msg) {
+        comandaService.cambiarEstado(msg.comandaId(), msg.estado());
     }
 
     public record ConfirmarEstadoMessage(Long comandaId, EstadoComanda estado) {}

@@ -1,37 +1,39 @@
-{"properties": [
-  {
-    "name": "cors.allowed-origins",
-    "type": "java.lang.String[]",
-    "description": "Orígenes permitidos para peticiones CORS a /api/**, separados por comas. Ver com.costasruben.ovellanegra.config.CorsConfig."
-  },
-  {
-    "name": "restaurante.codigo",
-    "type": "java.lang.String",
-    "description": "Código identificador del restaurante que el backoffice envía en POST /api/auth/login junto con el PIN. Ver AuthController."
-  },
-  {
-    "name": "jwt.secret",
-    "type": "java.lang.String",
-    "description": "Clave secreta HMAC usada para firmar y verificar los JWT emitidos en el login. No debe versionarse; se inyecta vía variable de entorno. Ver JwtService."
-  },
-  {
-    "name": "app.upload-dir",
-    "type": "java.lang.String",
-    "description": "Directorio donde se guardan las imágenes subidas de platos e ingredientes a través de /api/media. Ver MediaController y WebConfig."
-  },
-  {
-    "name": "jwt.expiration-ms",
-    "type": "java.lang.Long",
-    "description": "Tiempo de validez, en milisegundos, del JWT emitido al iniciar sesión en el backoffice. Ver JwtService."
-  },
-  {
-    "name": "restaurante.pin-hash",
-    "type": "java.lang.String",
-    "description": "Hash bcrypt del PIN de acceso al backoffice, contra el que se verifica el PIN en texto plano enviado en el login. Ver AuthController."
-  },
-  {
-    "name": "app.modulo-inventario.enabled",
-    "type": "java.lang.Boolean",
-    "description": "Activa o desactiva el módulo de inventariado (ingredientes + recetas). Si es false, /api/inventario y /api/plato-ingredientes dejan de existir (404) y no se descuenta stock al completar comandas; la gestión de carta (platos y raciones) no se ve afectada. Requiere reiniciar el backend al cambiarlo."
-  }
-]}
+{
+  "properties": [
+    {
+      "name": "cors.allowed-origins",
+      "type": "java.lang.String[]",
+      "description": "Orígenes permitidos para peticiones CORS a /api/**, separados por comas. Ver com.costasruben.ovellanegra.config.CorsConfig."
+    },
+    {
+      "name": "restaurante.codigo",
+      "type": "java.lang.String",
+      "description": "Código del restaurante inicial que RestauranteSeeder crea en el primer arranque si la tabla restaurantes está vacía."
+    },
+    {
+      "name": "jwt.secret",
+      "type": "java.lang.String",
+      "description": "Clave secreta HMAC usada para firmar y verificar los JWT emitidos en el login. No debe versionarse; se inyecta vía variable de entorno. Ver JwtService."
+    },
+    {
+      "name": "app.upload-dir",
+      "type": "java.lang.String",
+      "description": "Directorio donde se guardan las imágenes subidas de platos e ingredientes a través de /api/media. Ver MediaController y WebConfig."
+    },
+    {
+      "name": "jwt.expiration-ms",
+      "type": "java.lang.Long",
+      "description": "Tiempo de validez, en milisegundos, del JWT emitido al iniciar sesión en el backoffice. Ver JwtService."
+    },
+    {
+      "name": "restaurante.pin-hash",
+      "type": "java.lang.String",
+      "description": "Hash bcrypt del PIN del restaurante inicial que RestauranteSeeder crea en el primer arranque."
+    },
+    {
+      "name": "plataforma.api-key",
+      "type": "java.lang.String",
+      "description": "Clave de la plataforma SaaS para dar de alta restaurantes (POST /api/plataforma/restaurantes, cabecera X-Platform-Key). Vacía = alta deshabilitada. Ver PlataformaController."
+    }
+  ]
+}

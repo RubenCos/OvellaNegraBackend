@@ -5,6 +5,7 @@ import com.costasruben.ovellanegra.entities.Plato;
 import com.costasruben.ovellanegra.entities.PlatoIngrediente;
 import com.costasruben.ovellanegra.enums.CategoriaPlato;
 import com.costasruben.ovellanegra.service.PlatoIngredienteService;
+import com.costasruben.ovellanegra.tenant.ModuloInventarioGuard;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -24,6 +25,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(PlatoIngredienteController.class)
 @AutoConfigureMockMvc(addFilters = false)
 class PlatoIngredienteControllerTest {
+
+    // Sin stub: exigirHabilitado() no lanza, es decir, el restaurante tiene el módulo activo.
+    @MockitoBean
+    private ModuloInventarioGuard moduloInventario;
 
     @Autowired
     private MockMvc mockMvc;

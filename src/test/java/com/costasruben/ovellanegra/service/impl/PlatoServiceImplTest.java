@@ -6,6 +6,7 @@ import com.costasruben.ovellanegra.enums.CategoriaPlato;
 import com.costasruben.ovellanegra.repository.PlatoRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import com.costasruben.ovellanegra.service.TiempoRealPublisher;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -16,12 +17,14 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class PlatoServiceImplTest {
 
     @Mock private PlatoRepository platoRepository;
+    @Mock private TiempoRealPublisher tiempoReal;
 
     @InjectMocks
     private PlatoServiceImpl platoService;
@@ -51,6 +54,7 @@ class PlatoServiceImplTest {
         when(platoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         platoService.actualizarRaciones(3L, BigDecimal.ZERO);
+        verify(tiempoReal).plato(plato);
 
         assertThat(plato.getDisponible()).isFalse();
     }

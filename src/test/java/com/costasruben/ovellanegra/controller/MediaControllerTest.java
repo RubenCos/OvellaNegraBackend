@@ -1,5 +1,8 @@
 package com.costasruben.ovellanegra.controller;
 
+import com.costasruben.ovellanegra.tenant.TenantContext;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,15 +35,25 @@ class MediaControllerTest {
     @Autowired
     private MockMvc mockMvc;
 
+    @BeforeEach
+    void fijarRestaurante() {
+        TenantContext.set(7L);
+    }
+
+    @AfterEach
+    void limpiarRestaurante() {
+        TenantContext.clear();
+    }
+
     @Test
     void subir_conArchivoValido_conservaElNombreOriginal() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "codillo.jpg", "image/jpeg", "contenido".getBytes());
 
         mockMvc.perform(multipart("/api/media/platos").file(file))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.url").value("/uploads/platos/codillo.jpg"));
+                .andExpect(jsonPath("$.url").value("/uploads/7/platos/codillo.jpg"));
 
-        assertThat(Files.readString(uploadDir.resolve("platos/codillo.jpg"))).isEqualTo("contenido");
+        assertThat(Files.readString(uploadDir.resolve("7/platos/codillo.jpg"))).isEqualTo("contenido");
     }
 
     @Test
@@ -49,7 +62,7 @@ class MediaControllerTest {
 
         mockMvc.perform(multipart("/api/media/platos").file(file))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.url").value("/uploads/platos/Foto_Plato__1__.png"));
+                .andExpect(jsonPath("$.url").value("/uploads/7/platos/Foto_Plato__1__.png"));
     }
 
     @Test
@@ -58,9 +71,9 @@ class MediaControllerTest {
 
         mockMvc.perform(multipart("/api/media/platos").file(file))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.url").value("/uploads/platos/evil.jpg"));
+                .andExpect(jsonPath("$.url").value("/uploads/7/platos/evil.jpg"));
 
-        assertThat(Files.exists(uploadDir.resolve("platos/evil.jpg"))).isTrue();
+        assertThat(Files.exists(uploadDir.resolve("7/platos/evil.jpg"))).isTrue();
     }
 
     @Test
@@ -71,7 +84,7 @@ class MediaControllerTest {
         mockMvc.perform(multipart("/api/media/platos").file(primero)).andExpect(status().isOk());
         mockMvc.perform(multipart("/api/media/platos").file(segundo)).andExpect(status().isOk());
 
-        assertThat(Files.readString(uploadDir.resolve("platos/codillo.jpg"))).isEqualTo("version2");
+        assertThat(Files.readString(uploadDir.resolve("7/platos/codillo.jpg"))).isEqualTo("version2");
     }
 
     @Test

@@ -11,20 +11,20 @@ import com.costasruben.ovellanegra.enums.TamanoRacion;
 import com.costasruben.ovellanegra.exception.RestauranteException;
 import com.costasruben.ovellanegra.service.ComandaService;
 import com.costasruben.ovellanegra.service.InventarioService;
+import com.costasruben.ovellanegra.service.TiempoRealPublisher;
+import com.costasruben.ovellanegra.tenant.ModuloInventarioGuard;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import com.costasruben.ovellanegra.entities.*;
 import com.costasruben.ovellanegra.repository.*;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 @Slf4j
 @Service
@@ -35,10 +35,10 @@ public class ComandaServiceImpl implements ComandaService {
     private final MesaRepository         mesaRepository;
     private final PlatoRepository        platoRepository;
     private final LineaComandaRepository lineaComandaRepository;
-    // Optional: el modulo de inventario puede estar desactivado (app.modulo-inventario.enabled=false),
-    // en cuyo caso no hay bean InventarioService y el descuento de stock simplemente se omite.
-    private final Optional<InventarioService> inventarioService;
-    private final SimpMessagingTemplate  messagingTemplate;
+    private final InventarioService      inventarioService;
+    // El inventario es un módulo por restaurante: solo se descuenta stock si lo tiene activo.
+    private final ModuloInventarioGuard  moduloInventario;
+    private final TiempoRealPublisher    tiempoReal;
 
     @Override
     @Transactional
@@ -80,8 +80,7 @@ public class ComandaServiceImpl implements ComandaService {
 
         ComandaDto dto = toDto(saved);
         dto.setAvisos(avisos);
-        messagingTemplate.convertAndSend("/topic/cocina", dto);
-        messagingTemplate.convertAndSend("/topic/mesa/" + mesa.getId(), dto);
+        tiempoReal.comanda(dto);
         log.info("{} #{} enviada a cocina — mesa {}", esNueva ? "Comanda" : "Sigue sobre comanda", saved.getId(), mesa.getNumero());
         return dto;
     }
@@ -117,6 +116,7 @@ public class ComandaServiceImpl implements ComandaService {
                 plato.setDisponible(false);
             }
             platoRepository.save(plato);
+            tiempoReal.plato(plato);
         }
 
         BigDecimal precioUnitario = tamano == TamanoRacion.MEDIA ? plato.getPrecioMediaRacion() : plato.getPrecio();
@@ -146,14 +146,17 @@ public class ComandaServiceImpl implements ComandaService {
         Comanda saved = comandaRepository.save(comanda);
 
         if (estadoAnterior != EstadoComanda.LISTA && estadoNuevo == EstadoComanda.LISTA) {
-            inventarioService.ifPresent(s -> s.descontarStockPorComanda(comandaId));
+            descontarStockSiProcede(comandaId);
             log.info("Comanda #{} completada", comandaId);
         }
 
         ComandaDto dto = toDto(saved);
-        messagingTemplate.convertAndSend("/topic/cocina", dto);
-        messagingTemplate.convertAndSend("/topic/mesa/" + comanda.getMesa().getId(), dto);
+        tiempoReal.comanda(dto);
         return dto;
+    }
+
+    private void descontarStockSiProcede(Long comandaId) {
+        if (moduloInventario.habilitado()) inventarioService.descontarStockPorComanda(comandaId);
     }
 
     private EstadoComanda derivarEstado(Comanda comanda) {
@@ -175,8 +178,7 @@ public class ComandaServiceImpl implements ComandaService {
         comanda.setPagada(true);
         Comanda saved = comandaRepository.save(comanda);
         ComandaDto dto = toDto(saved);
-        messagingTemplate.convertAndSend("/topic/cocina", dto);
-        messagingTemplate.convertAndSend("/topic/mesa/" + comanda.getMesa().getId(), dto);
+        tiempoReal.comanda(dto);
         return dto;
     }
 
@@ -196,8 +198,7 @@ public class ComandaServiceImpl implements ComandaService {
 
         Comanda saved = comandaRepository.save(comanda);
         ComandaDto dto = toDto(saved);
-        messagingTemplate.convertAndSend("/topic/cocina", dto);
-        messagingTemplate.convertAndSend("/topic/mesa/" + comanda.getMesa().getId(), dto);
+        tiempoReal.comanda(dto);
         return dto;
     }
 
@@ -209,11 +210,10 @@ public class ComandaServiceImpl implements ComandaService {
         EstadoComanda anterior = comanda.getEstado();
         comanda.setEstado(nuevoEstado);
         if (anterior != EstadoComanda.LISTA && nuevoEstado == EstadoComanda.LISTA)
-            inventarioService.ifPresent(s -> s.descontarStockPorComanda(comandaId));
+            descontarStockSiProcede(comandaId);
         Comanda saved = comandaRepository.save(comanda);
         ComandaDto dto = toDto(saved);
-        messagingTemplate.convertAndSend("/topic/cocina", dto);
-        messagingTemplate.convertAndSend("/topic/mesa/" + comanda.getMesa().getId(), dto);
+        tiempoReal.comanda(dto);
         return dto;
     }
 

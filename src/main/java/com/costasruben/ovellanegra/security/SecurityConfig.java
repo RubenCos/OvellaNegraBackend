@@ -1,5 +1,7 @@
 package com.costasruben.ovellanegra.security;
 
+import com.costasruben.ovellanegra.repository.RestauranteRepository;
+import com.costasruben.ovellanegra.tenant.TenantFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,6 +21,7 @@ public class SecurityConfig {
 
     private final JwtService jwtService;
     private final RestAuthenticationEntryPoint authenticationEntryPoint;
+    private final RestauranteRepository restauranteRepository;
 
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -40,23 +43,15 @@ public class SecurityConfig {
                         // (WebConfig.java): las etiquetas <img> no pueden mandar el
                         // header Authorization, así que tienen que quedar públicas.
                         .requestMatchers("/uploads/**").permitAll()
-                        // Gestión de carta (incluye platos no disponibles): solo backoffice.
-                        // Debe ir antes que el permitAll de abajo, que si no la cubriría también.
-                        .requestMatchers(HttpMethod.GET, "/api/carta/admin/**").authenticated()
-                        // Carta de platos: lectura pública para el cliente;
-                        // crear/editar/eliminar sigue requiriendo autenticación.
-                        .requestMatchers(HttpMethod.GET, "/api/carta/**").permitAll()
-                        // Mesas: el cliente necesita listarlas para elegir la suya al
-                        // entrar (sin login); crear/cambiar estado sigue protegido.
-                        .requestMatchers(HttpMethod.GET, "/api/mesas/**").permitAll()
-                        // Comandas: el cliente crea su pedido y consulta su propio
-                        // estado sin login; el resto (activas, cambios de estado) es
-                        // solo para cocina/barra autenticadas.
-                        .requestMatchers(HttpMethod.POST, "/api/comandas").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/comandas/mesa/**").permitAll()
+                        // Cliente en mesa (QR): sin login, el restaurante sale del slug.
+                        .requestMatchers("/api/public/**").permitAll()
+                        // Alta de restaurantes: la protege la cabecera X-Platform-Key en el controller.
+                        .requestMatchers("/api/plataforma/**").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e.authenticationEntryPoint(authenticationEntryPoint))
-                .addFilterBefore(new JwtAuthFilter(jwtService), UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(new JwtAuthFilter(jwtService), UsernamePasswordAuthenticationFilter.class)
+                // Después del JWT: necesita la autenticación ya resuelta para sacar el restaurante.
+                .addFilterAfter(new TenantFilter(restauranteRepository), JwtAuthFilter.class);
         return http.build();
     }
 }
