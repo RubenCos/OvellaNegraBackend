@@ -56,4 +56,6 @@ public interface ComandaRepository extends JpaRepository<Comanda, Long> {
         ORDER BY c.fechaHora ASC
         """)
     List<Comanda> findComandasActivasPorMesa(@Param("mesaId") Long mesaId);
+
+    boolean existsByMesaId(Long mesaId);
 }

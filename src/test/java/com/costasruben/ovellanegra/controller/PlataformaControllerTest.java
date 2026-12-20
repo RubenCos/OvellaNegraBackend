@@ -1,6 +1,7 @@
 package com.costasruben.ovellanegra.controller;
 
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
+import com.costasruben.ovellanegra.service.ZonaService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -28,6 +29,7 @@ class PlataformaControllerTest {
     @Autowired private MockMvc mockMvc;
     @MockitoBean private RestauranteRepository restauranteRepository;
     @MockitoBean private PasswordEncoder passwordEncoder;
+    @MockitoBean private ZonaService zonaService;
 
     private static final String BODY =
             "{\"nombre\":\"Casa Pepe\",\"slug\":\"casa-pepe\",\"codigo\":\"pepe\",\"pin\":\"1234\",\"inventarioHabilitado\":true}";
@@ -47,6 +49,7 @@ class PlataformaControllerTest {
                 .andExpect(jsonPath("$.slug").value("casa-pepe"))
                 .andExpect(jsonPath("$.codigo").value("PEPE"))
                 .andExpect(jsonPath("$.inventarioHabilitado").value(true));
+        verify(zonaService).crearZonaPorDefecto(any());
     }
 
     @Test

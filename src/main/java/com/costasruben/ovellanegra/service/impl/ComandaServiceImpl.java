@@ -9,6 +9,7 @@ import com.costasruben.ovellanegra.enums.EstadoMesa;
 import com.costasruben.ovellanegra.enums.Responsable;
 import com.costasruben.ovellanegra.enums.TamanoRacion;
 import com.costasruben.ovellanegra.exception.RestauranteException;
+import com.costasruben.ovellanegra.security.Sesion;
 import com.costasruben.ovellanegra.service.ComandaService;
 import com.costasruben.ovellanegra.service.InventarioService;
 import com.costasruben.ovellanegra.service.TiempoRealPublisher;
@@ -23,6 +24,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -51,10 +53,15 @@ public class ComandaServiceImpl implements ComandaService {
         // fila nueva. No se bloquea si la mesa está ESPERANDO_COBRO: el cliente
         // puede seguir pidiendo rondas extra mientras el camarero cobra la cuenta
         // anterior; CobroServiceImpl ya suma todas las líneas de la comanda activa.
+        // Solo el personal puede marcar una comanda como tomada sin conexión: desde la
+        // carta pública (sin sesión) el flag se ignora y las raciones se respetan.
+        boolean sinConexion = Boolean.TRUE.equals(request.getCreadaSinConexion()) && Sesion.actual().isPresent();
+        LocalDateTime fechaHora = sinConexion && request.getFechaHoraCliente() != null ? request.getFechaHoraCliente() : null;
+
         List<Comanda> activas = comandaRepository.findComandasActivasPorMesa(mesa.getId());
         boolean esNueva = activas.isEmpty();
         Comanda comanda = esNueva
-                ? Comanda.builder().mesa(mesa).notas(request.getNotas()).build()
+                ? Comanda.builder().mesa(mesa).notas(request.getNotas()).fechaHora(fechaHora).build()
                 : activas.get(activas.size() - 1);
 
         if (!esNueva && request.getNotas() != null && !request.getNotas().isBlank()) {
@@ -65,7 +72,7 @@ public class ComandaServiceImpl implements ComandaService {
 
         List<String> avisos = new ArrayList<>();
         for (CrearComandaRequest.LineaRequest lr : request.getLineas()) {
-            comanda.getLineas().add(construirLinea(comanda, lr, avisos));
+            comanda.getLineas().add(construirLinea(comanda, lr, avisos, sinConexion, fechaHora));
         }
 
         if (!esNueva) {
@@ -85,10 +92,15 @@ public class ComandaServiceImpl implements ComandaService {
         return dto;
     }
 
-    private LineaComanda construirLinea(Comanda comanda, CrearComandaRequest.LineaRequest lr, List<String> avisos) {
+    /**
+     * Con {@code sinConexion} la comida ya se sirvió: no se rechaza un plato agotado ni
+     * se recortan las cantidades; las raciones quedan a 0 y se avisa de la sobreventa.
+     */
+    private LineaComanda construirLinea(Comanda comanda, CrearComandaRequest.LineaRequest lr, List<String> avisos,
+                                        boolean sinConexion, LocalDateTime fechaHora) {
         Plato plato = platoRepository.findById(lr.getPlatoId())
                 .orElseThrow(() -> new EntityNotFoundException("Plato no encontrado: " + lr.getPlatoId()));
-        if (!plato.getDisponible())
+        if (!plato.getDisponible() && !sinConexion)
             throw new RestauranteException("El plato '" + plato.getNombre() + "' no está disponible.");
 
         TamanoRacion tamano = lr.getTamano() != null ? lr.getTamano() : TamanoRacion.ENTERA;
@@ -102,7 +114,10 @@ public class ComandaServiceImpl implements ComandaService {
             BigDecimal restante = plato.getRacionesDisponibles();
             BigDecimal solicitado = multiplicador.multiply(BigDecimal.valueOf(lr.getCantidad()));
 
-            if (solicitado.compareTo(restante) > 0) {
+            if (solicitado.compareTo(restante) > 0 && sinConexion) {
+                avisos.add("Vendidas sin conexión más raciones de '" + plato.getNombre()
+                        + "' de las que quedaban (" + restante + ").");
+            } else if (solicitado.compareTo(restante) > 0) {
                 cantidadFinal = restante.divide(multiplicador, 0, RoundingMode.FLOOR).intValue();
                 if (cantidadFinal <= 0)
                     throw new RestauranteException("El plato '" + plato.getNombre() + "' no está disponible.");
@@ -124,7 +139,7 @@ public class ComandaServiceImpl implements ComandaService {
         return LineaComanda.builder()
                 .comanda(comanda).plato(plato).cantidad(cantidadFinal).tamano(tamano)
                 .precioUnitario(precioUnitario).observaciones(lr.getObservaciones())
-                .estado(EstadoLinea.PENDIENTE).build();
+                .estado(EstadoLinea.PENDIENTE).fechaHora(fechaHora).build();
     }
 
     @Override

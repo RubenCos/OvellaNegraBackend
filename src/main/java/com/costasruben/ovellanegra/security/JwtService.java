@@ -1,12 +1,16 @@
 package com.costasruben.ovellanegra.security;
 
+import com.costasruben.ovellanegra.enums.RolEmpleado;
+import com.costasruben.ovellanegra.enums.TipoToken;
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtBuilder;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.Date;
 
@@ -14,6 +18,16 @@ import java.util.Date;
 public class JwtService {
 
     private static final String CLAIM_RESTAURANTE = "rid";
+    private static final String CLAIM_TIPO = "typ";
+    private static final String CLAIM_DISPOSITIVO = "did";
+    private static final String CLAIM_SERIE = "serie";
+    private static final String CLAIM_EMPLEADO = "eid";
+    private static final String CLAIM_NOMBRE = "nombre";
+    private static final String CLAIM_ROL = "rol";
+    /** Un dispositivo se registra una vez y no debería volver a pedir credenciales del restaurante. */
+    private static final Duration VIDA_DISPOSITIVO = Duration.ofDays(365);
+    /** Un turno largo; al día siguiente el empleado vuelve a meter su PIN. */
+    private static final Duration VIDA_EMPLEADO = Duration.ofHours(12);
 
     private final SecretKey key;
     private final long expirationMs;
@@ -23,16 +37,37 @@ public class JwtService {
         this.expirationMs = expirationMs;
     }
 
-    /** El subject es el código del restaurante; la claim "rid" su id, que fija el tenant de cada petición. */
+    /** Token del restaurante (backoffice). El subject es su código; "rid" fija el tenant de cada petición. */
     public String generarToken(String subject, Long restauranteId) {
+        return base(subject, restauranteId, TipoToken.ADMIN, Duration.ofMillis(expirationMs)).compact();
+    }
+
+    public String generarTokenDispositivo(Long restauranteId, Long dispositivoId, String serie) {
+        return base(serie, restauranteId, TipoToken.DISPOSITIVO, VIDA_DISPOSITIVO)
+                .claim(CLAIM_DISPOSITIVO, dispositivoId)
+                .claim(CLAIM_SERIE, serie)
+                .compact();
+    }
+
+    public String generarTokenEmpleado(Sesion dispositivo, Long empleadoId, String nombre, RolEmpleado rol) {
+        return base(nombre, dispositivo.restauranteId(), TipoToken.EMPLEADO, VIDA_EMPLEADO)
+                .claim(CLAIM_DISPOSITIVO, dispositivo.dispositivoId())
+                .claim(CLAIM_SERIE, dispositivo.serie())
+                .claim(CLAIM_EMPLEADO, empleadoId)
+                .claim(CLAIM_NOMBRE, nombre)
+                .claim(CLAIM_ROL, rol.name())
+                .compact();
+    }
+
+    private JwtBuilder base(String subject, Long restauranteId, TipoToken tipo, Duration vida) {
         Date ahora = new Date();
         return Jwts.builder()
                 .subject(subject)
                 .claim(CLAIM_RESTAURANTE, restauranteId)
+                .claim(CLAIM_TIPO, tipo.name())
                 .issuedAt(ahora)
-                .expiration(new Date(ahora.getTime() + expirationMs))
-                .signWith(key)
-                .compact();
+                .expiration(new Date(ahora.getTime() + vida.toMillis()))
+                .signWith(key);
     }
 
     /** @throws io.jsonwebtoken.JwtException si el token es inválido, está manipulado o ha caducado. */
@@ -47,5 +82,16 @@ public class JwtService {
         Long rid = claims.get(CLAIM_RESTAURANTE, Long.class);
         if (rid == null) throw new io.jsonwebtoken.MalformedJwtException("Token sin restaurante");
         return rid;
+    }
+
+    /** Los tokens emitidos antes de existir "typ" son del restaurante, es decir, ADMIN. */
+    public Sesion leerSesion(Claims claims) {
+        String tipo = claims.get(CLAIM_TIPO, String.class);
+        String rol = claims.get(CLAIM_ROL, String.class);
+        return new Sesion(claims.getSubject(), obtenerRestauranteId(claims),
+                tipo == null ? TipoToken.ADMIN : TipoToken.valueOf(tipo),
+                claims.get(CLAIM_DISPOSITIVO, Long.class), claims.get(CLAIM_SERIE, String.class),
+                claims.get(CLAIM_EMPLEADO, Long.class), claims.get(CLAIM_NOMBRE, String.class),
+                rol == null ? null : RolEmpleado.valueOf(rol));
     }
 }

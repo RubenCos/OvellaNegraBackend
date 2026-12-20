@@ -1,5 +1,6 @@
 package com.costasruben.ovellanegra.service.impl;
 
+import com.costasruben.ovellanegra.security.Sesion;
 import com.costasruben.ovellanegra.dto.CerrarCajaRequest;
 import com.costasruben.ovellanegra.dto.CierreCajaDto;
 import com.costasruben.ovellanegra.dto.InformeCajaDto;
@@ -60,7 +61,10 @@ public class CajaServiceImpl implements CajaService {
                 .fondoCaja(request.getFondoCaja())
                 .efectivoContado(request.getEfectivoContado())
                 .descuadre(descuadre)
-                .responsable(request.getResponsable())
+                // Si no lo escriben, firma quien cierra (encargado con su PIN).
+                .responsable(request.getResponsable() != null && !request.getResponsable().isBlank()
+                        ? request.getResponsable()
+                        : Sesion.actual().map(Sesion::empleadoNombre).orElse(null))
                 .notas(request.getNotas())
                 .build();
 

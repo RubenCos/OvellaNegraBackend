@@ -1,0 +1,227 @@
+package com.costasruben.ovellanegra.security;
+
+import com.costasruben.ovellanegra.entities.Mesa;
+import com.costasruben.ovellanegra.entities.Plato;
+import com.costasruben.ovellanegra.entities.Restaurante;
+import com.costasruben.ovellanegra.enums.CategoriaPlato;
+import com.costasruben.ovellanegra.repository.*;
+import com.costasruben.ovellanegra.tenant.IdempotencyFilter;
+import com.costasruben.ovellanegra.tenant.TenantContext;
+import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.math.BigDecimal;
+import java.util.UUID;
+import java.util.function.Supplier;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/**
+ * Permisos por tipo de token, entrada con PIN, idempotencia y numeración de
+ * tickets con toda la cadena de filtros contra la BD (MySQL local).
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+class SeguridadIntegracionTest {
+
+    @Autowired private MockMvc mockMvc;
+    @Autowired private PasswordEncoder passwordEncoder;
+    @Autowired private JwtService jwtService;
+    @Autowired private TransactionTemplate tx;
+    @Autowired private RestauranteRepository restauranteRepository;
+    @Autowired private MesaRepository mesaRepository;
+    @Autowired private PlatoRepository platoRepository;
+    @Autowired private ComandaRepository comandaRepository;
+    @Autowired private TicketRepository ticketRepository;
+    @Autowired private PagoLineaRepository pagoLineaRepository;
+    @Autowired private CierreCajaRepository cierreCajaRepository;
+    @Autowired private EmpleadoRepository empleadoRepository;
+    @Autowired private DispositivoRepository dispositivoRepository;
+    @Autowired private ZonaRepository zonaRepository;
+    @Autowired private SerieTicketRepository serieTicketRepository;
+    @Autowired private OperacionIdempotenteRepository operacionRepository;
+
+    private Restaurante r;
+    private String admin, dispositivo;
+    private Long mesaId, platoId, camareroId, encargadoId;
+
+    private <T> T enRestaurante(Supplier<T> accion) {
+        TenantContext.set(r.getId());
+        try {
+            return tx.execute(st -> accion.get());
+        } finally {
+            TenantContext.clear();
+        }
+    }
+
+    private static MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder b, String token, String cuerpo) {
+        if (token != null) b.header("Authorization", "Bearer " + token);
+        return cuerpo == null ? b : b.contentType(MediaType.APPLICATION_JSON).content(cuerpo);
+    }
+
+    private static String leer(MvcResult res, String ruta) throws Exception {
+        Object v = JsonPath.read(res.getResponse().getContentAsString(), ruta);
+        return v == null ? null : v.toString();
+    }
+
+    private Long crearEmpleado(String nombre, String rol) throws Exception {
+        MvcResult res = mockMvc.perform(json(post("/api/empleados"), admin,
+                        "{\"nombre\":\"" + nombre + "\",\"rol\":\"" + rol + "\",\"pin\":\"1234\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        return Long.valueOf(leer(res, "$.id"));
+    }
+
+    private String entrar(Long empleadoId, String pin) throws Exception {
+        MvcResult res = mockMvc.perform(json(post("/api/auth/empleado"), dispositivo,
+                        "{\"empleadoId\":" + empleadoId + ",\"pin\":\"" + pin + "\"}"))
+                .andExpect(status().isOk()).andReturn();
+        return leer(res, "$.token");
+    }
+
+    @BeforeEach
+    void preparar() throws Exception {
+        String sufijo = UUID.randomUUID().toString().substring(0, 8);
+        r = restauranteRepository.save(new Restaurante("Test", "test-seg-" + sufijo, "TS" + sufijo,
+                passwordEncoder.encode("9999"), false));
+        admin = jwtService.generarToken(r.getCodigo(), r.getId());
+        mesaId = enRestaurante(() -> mesaRepository.save(Mesa.builder().numero(1).capacidad(4).build()).getId());
+        platoId = enRestaurante(() -> platoRepository.save(Plato.builder().nombre("Raxo").precio(new BigDecimal("10.00"))
+                .categoria(CategoriaPlato.SEGUNDO).build()).getId());
+
+        MvcResult reg = mockMvc.perform(json(post("/api/auth/dispositivo"), null,
+                        "{\"codigo\":\"" + r.getCodigo() + "\",\"pin\":\"9999\",\"nombre\":\"Barra\",\"tipo\":\"TPV\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.dispositivo.serie").value("TPV1"))
+                .andReturn();
+        dispositivo = leer(reg, "$.token");
+        camareroId = crearEmpleado("Ana", "CAMARERO");
+        encargadoId = crearEmpleado("Xosé", "ENCARGADO");
+    }
+
+    @AfterEach
+    void limpiar() {
+        enRestaurante(() -> {
+            pagoLineaRepository.deleteAll();
+            ticketRepository.deleteAll();
+            cierreCajaRepository.deleteAll();
+            mesaRepository.deleteAll();
+            platoRepository.deleteAll();
+            empleadoRepository.deleteAll();
+            dispositivoRepository.deleteAll();
+            zonaRepository.deleteAll();
+            serieTicketRepository.deleteAll();
+            operacionRepository.deleteAll();
+            return null;
+        });
+        restauranteRepository.delete(r);
+    }
+
+    @Test
+    void dispositivoSinEmpleado_soloPuedeVerQuienEntra() throws Exception {
+        mockMvc.perform(json(get("/api/dispositivo/empleados"), dispositivo, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].pinHash").doesNotExist());
+        mockMvc.perform(json(get("/api/mesas"), dispositivo, null)).andExpect(status().isForbidden());
+        mockMvc.perform(json(get("/api/empleados"), dispositivo, null)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void registrarDispositivo_conPinMalo_devuelve401() throws Exception {
+        mockMvc.perform(json(post("/api/auth/dispositivo"), null,
+                        "{\"codigo\":\"" + r.getCodigo() + "\",\"pin\":\"0000\",\"nombre\":\"X\",\"tipo\":\"TPV\"}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void empleado_trabajaPeroSoloElEncargadoCierraLaCaja() throws Exception {
+        String camarero = entrar(camareroId, "1234");
+        String encargado = entrar(encargadoId, "1234");
+        String cierre = "{\"efectivoContado\":150,\"fondoCaja\":150}";
+
+        mockMvc.perform(json(get("/api/mesas"), camarero, null)).andExpect(status().isOk());
+        mockMvc.perform(json(get("/api/empleados"), camarero, null)).andExpect(status().isForbidden());
+        mockMvc.perform(json(post("/api/auth/empleado"), camarero, "{\"empleadoId\":1,\"pin\":\"1234\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(json(post("/api/caja/cierre"), camarero, cierre)).andExpect(status().isForbidden());
+        mockMvc.perform(json(post("/api/caja/cierre"), encargado, cierre))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.responsable").value("Xosé"));
+    }
+
+    @Test
+    void pinMalTresVeces_bloqueaAunqueLuegoAcierte() throws Exception {
+        String malo = "{\"empleadoId\":" + camareroId + ",\"pin\":\"0000\"}";
+        mockMvc.perform(json(post("/api/auth/empleado"), dispositivo, malo)).andExpect(status().isUnauthorized());
+        mockMvc.perform(json(post("/api/auth/empleado"), dispositivo, malo)).andExpect(status().isUnauthorized());
+        mockMvc.perform(json(post("/api/auth/empleado"), dispositivo, malo)).andExpect(status().isLocked());
+        mockMvc.perform(json(post("/api/auth/empleado"), dispositivo, "{\"empleadoId\":" + camareroId + ",\"pin\":\"1234\"}"))
+                .andExpect(status().isLocked());
+    }
+
+    @Test
+    void comandaReenviada_seCreaUnaVez_yElCobroCompletoLlevaNumeroDeSerie() throws Exception {
+        String camarero = entrar(camareroId, "1234");
+        String comanda = "{\"mesaId\":" + mesaId + ",\"lineas\":[{\"platoId\":" + platoId + ",\"cantidad\":2}]}";
+
+        MvcResult primera = mockMvc.perform(json(post("/api/comandas"), camarero, comanda)
+                        .header(IdempotencyFilter.CABECERA, "cola-1"))
+                .andExpect(status().isCreated()).andReturn();
+        mockMvc.perform(json(post("/api/comandas"), camarero, comanda).header(IdempotencyFilter.CABECERA, "cola-1"))
+                .andExpect(status().isCreated())
+                .andExpect(header().string(IdempotencyFilter.REPETIDA, "true"))
+                .andExpect(jsonPath("$.id").value(Long.valueOf(leer(primera, "$.id"))));
+        assertThat(enRestaurante(() -> comandaRepository.count())).isEqualTo(1);
+        String lineaId = leer(primera, "$.lineas[0].id");
+
+        // 2 × 10 € + 10 % IVA = 22 €: un pago parcial no numera, el que completa sí.
+        mockMvc.perform(json(post("/api/cobro/ticket/1"), camarero, null)).andExpect(status().isOk());
+        mockMvc.perform(json(post("/api/cobro/pagar"), camarero,
+                        "{\"mesaNumero\":1,\"metodoPago\":\"EFECTIVO\",\"importe\":5}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.numeroCompleto").doesNotExist())
+                .andExpect(jsonPath("$.ultimoRecibo.empleadoNombre").value("Ana"));
+        mockMvc.perform(json(post("/api/cobro/pagar"), camarero,
+                        "{\"mesaNumero\":1,\"metodoPago\":\"TARJETA\",\"importe\":17,\"lineas\":[{\"lineaId\":" + lineaId + ",\"cantidad\":2}]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pagado").value(true))
+                .andExpect(jsonPath("$.numeroCompleto").value("TPV1-000001"));
+    }
+
+    @Test
+    void plano_loGuardaElAdminYLoLeeElTpv() throws Exception {
+        String camarero = entrar(camareroId, "1234");
+        MvcResult zona = mockMvc.perform(json(post("/api/zonas"), admin, "{\"nombre\":\"Terraza\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        String plano = "[{\"numero\":7,\"capacidad\":2,\"forma\":\"REDONDA\",\"posX\":10,\"posY\":15}]";
+        String ruta = "/api/zonas/" + leer(zona, "$.id") + "/mesas";
+
+        mockMvc.perform(json(put(ruta), camarero, plano)).andExpect(status().isForbidden());
+        mockMvc.perform(json(put(ruta), admin, plano)).andExpect(status().isOk());
+        mockMvc.perform(json(get("/api/zonas"), camarero, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].nombre").value("Terraza"))
+                .andExpect(jsonPath("$[0].mesas[0].numero").value(7))
+                .andExpect(jsonPath("$[0].mesas[0].forma").value("REDONDA"));
+    }
+
+    @Test
+    void openApi_esPublico() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/auth/empleado']").exists());
+    }
+}

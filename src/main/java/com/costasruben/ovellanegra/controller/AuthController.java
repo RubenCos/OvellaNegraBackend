@@ -1,22 +1,28 @@
 package com.costasruben.ovellanegra.controller;
 
-import com.costasruben.ovellanegra.dto.LoginRequest;
-import com.costasruben.ovellanegra.dto.LoginResponse;
+import com.costasruben.ovellanegra.dto.*;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
 import com.costasruben.ovellanegra.security.JwtService;
+import com.costasruben.ovellanegra.security.Sesion;
+import com.costasruben.ovellanegra.service.AccesoService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
 import java.util.Map;
 
-/** Login por restaurante: todo el personal de un restaurante entra con su código + PIN. */
+/**
+ * Tres formas de entrar:
+ * <ul>
+ *   <li>{@code /login}: el restaurante con su código + PIN (backoffice).</li>
+ *   <li>{@code /dispositivo}: registra un TPV o pantalla con las mismas credenciales, una sola vez.</li>
+ *   <li>{@code /empleado}: un empleado con su PIN, desde un dispositivo registrado.</li>
+ * </ul>
+ */
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
@@ -24,11 +30,14 @@ public class AuthController {
     private final JwtService jwtService;
     private final PasswordEncoder passwordEncoder;
     private final RestauranteRepository restauranteRepository;
+    private final AccesoService accesoService;
 
-    public AuthController(JwtService jwtService, PasswordEncoder passwordEncoder, RestauranteRepository restauranteRepository) {
+    public AuthController(JwtService jwtService, PasswordEncoder passwordEncoder,
+                          RestauranteRepository restauranteRepository, AccesoService accesoService) {
         this.jwtService = jwtService;
         this.passwordEncoder = passwordEncoder;
         this.restauranteRepository = restauranteRepository;
+        this.accesoService = accesoService;
     }
 
     @PostMapping("/login")
@@ -40,5 +49,18 @@ public class AuthController {
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of(
                         "timestamp", LocalDateTime.now().toString(),
                         "error", "Código o PIN incorrectos")));
+    }
+
+    @PostMapping("/dispositivo")
+    @ResponseStatus(HttpStatus.CREATED)
+    public DispositivoRegistradoDto registrarDispositivo(@Valid @RequestBody RegistrarDispositivoRequest request) {
+        return accesoService.registrarDispositivo(request);
+    }
+
+    /** Solo con token de dispositivo (SecurityConfig). */
+    @PostMapping("/empleado")
+    public EmpleadoSesionDto entrarEmpleado(@AuthenticationPrincipal Sesion dispositivo,
+                                            @Valid @RequestBody LoginEmpleadoRequest request) {
+        return accesoService.entrarConPin(dispositivo, request);
     }
 }

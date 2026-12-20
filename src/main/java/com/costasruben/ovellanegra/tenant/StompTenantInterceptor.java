@@ -1,7 +1,9 @@
 package com.costasruben.ovellanegra.tenant;
 
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
+import com.costasruben.ovellanegra.enums.TipoToken;
 import com.costasruben.ovellanegra.security.JwtService;
+import com.costasruben.ovellanegra.security.Sesion;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessageHandler;
@@ -63,12 +65,17 @@ public class StompTenantInterceptor implements ExecutorChannelInterceptor {
         String auth = acc.getFirstNativeHeader("Authorization");
         String slug = acc.getFirstNativeHeader("restaurante");
         if (auth != null && auth.startsWith("Bearer ")) {
+            Sesion token;
             try {
-                sesion.put(ATTR_RID, jwtService.obtenerRestauranteId(jwtService.validar(auth.substring(7))));
-                sesion.put(ATTR_PUBLICA, false);
+                token = jwtService.leerSesion(jwtService.validar(auth.substring(7)));
             } catch (Exception e) {
                 throw new MessagingException("Token inválido");
             }
+            // Un dispositivo sin empleado dentro no ve comandas: primero hay que entrar con PIN.
+            if (token.tipo() == TipoToken.DISPOSITIVO)
+                throw new MessagingException("Entra con un empleado antes de conectarte");
+            sesion.put(ATTR_RID, token.restauranteId());
+            sesion.put(ATTR_PUBLICA, false);
         } else if (slug != null) {
             Long rid = restauranteRepository.findBySlugAndActivoTrue(slug)
                     .map(r -> r.getId())

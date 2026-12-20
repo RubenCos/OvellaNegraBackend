@@ -14,6 +14,9 @@ import java.util.List;
 @Data
 public class ReciboDto {
     private Long numero;
+    /** Número del ticket al que pertenece el pago, si ya está cobrado entero. */
+    private String ticketNumero;
+    private String empleadoNombre;
     private LocalDateTime fecha;
     private Integer mesaNumero;
     private String metodoPago;

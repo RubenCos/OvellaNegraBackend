@@ -1,6 +1,8 @@
 package com.costasruben.ovellanegra.security;
 
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
+import com.costasruben.ovellanegra.tenant.IdempotenciaStore;
+import com.costasruben.ovellanegra.tenant.IdempotencyFilter;
 import com.costasruben.ovellanegra.tenant.TenantFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
@@ -22,6 +24,7 @@ public class SecurityConfig {
     private final JwtService jwtService;
     private final RestAuthenticationEntryPoint authenticationEntryPoint;
     private final RestauranteRepository restauranteRepository;
+    private final IdempotenciaStore idempotenciaStore;
 
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -37,7 +40,11 @@ public class SecurityConfig {
                         // El preflight de CORS no lleva token; sin esto, Security lo
                         // bloquearía con 401 antes de que CorsConfig llegue a responder.
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/api/auth/login").permitAll()
+                        // La página de error interna: si exigiera rol, un 403 acabaría
+                        // como 401 al reenviarse aquí (en ese reenvío ya no hay JWT).
+                        .requestMatchers("/error").permitAll()
+                        .requestMatchers("/api/auth/login", "/api/auth/dispositivo").permitAll()
+                        .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/ws/**").permitAll()
                         // Fotos de platos/ingredientes servidas como recurso estático
                         // (WebConfig.java): las etiquetas <img> no pueden mandar el
@@ -47,11 +54,19 @@ public class SecurityConfig {
                         .requestMatchers("/api/public/**").permitAll()
                         // Alta de restaurantes: la protege la cabecera X-Platform-Key en el controller.
                         .requestMatchers("/api/plataforma/**").permitAll()
-                        .anyRequest().authenticated())
+                        // Un dispositivo sin nadie dentro solo puede mostrar quién entra y validar el PIN.
+                        .requestMatchers("/api/auth/empleado", "/api/dispositivo/**").hasRole("DISPOSITIVO")
+                        .requestMatchers("/api/empleados/**", "/api/dispositivos/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/zonas/**").hasAnyRole("ADMIN", "EMPLEADO")
+                        .requestMatchers("/api/zonas/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/caja/cierre").hasAnyRole("ADMIN", "ENCARGADO")
+                        .anyRequest().hasAnyRole("ADMIN", "EMPLEADO"))
                 .exceptionHandling(e -> e.authenticationEntryPoint(authenticationEntryPoint))
                 .addFilterBefore(new JwtAuthFilter(jwtService), UsernamePasswordAuthenticationFilter.class)
                 // Después del JWT: necesita la autenticación ya resuelta para sacar el restaurante.
-                .addFilterAfter(new TenantFilter(restauranteRepository), JwtAuthFilter.class);
+                .addFilterAfter(new TenantFilter(restauranteRepository), JwtAuthFilter.class)
+                // Después del tenant: las claves de idempotencia son por restaurante.
+                .addFilterAfter(new IdempotencyFilter(idempotenciaStore), TenantFilter.class);
         return http.build();
     }
 }

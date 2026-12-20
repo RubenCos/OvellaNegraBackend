@@ -86,7 +86,7 @@ Cada restaurante es un *tenant*. Todas las tablas de negocio llevan `restaurante
 
 | Quién | Cómo se identifica el restaurante | Rutas |
 |---|---|---|
-| Personal (backoffice, cocina, barra) | Claim `rid` del JWT (login con código + PIN) | `/api/**` |
+| Personal (backoffice, TPV, cocina, barra) | Claim `rid` del JWT (ver *Empleados y dispositivos*) | `/api/**` |
 | Cliente en mesa (QR, sin login) | Slug en la URL | `/api/public/{slug}/carta`, `/mesas`, `/mesas/numero/{n}`, `/comandas`, `/comandas/mesa/{mesaId}` |
 | Plataforma (alta de restaurantes) | Cabecera `X-Platform-Key` | `POST /api/plataforma/restaurantes` |
 
@@ -106,6 +106,44 @@ Un `ChannelInterceptor` rechaza suscripciones a otro restaurante, impide que una
 
 **Migrar una BD con datos de la 1.0.0**: arrancar la 1.0.1 una vez y ejecutar [`db/migracion-multitenant.sql`](src/main/resources/db/migracion-multitenant.sql), que asigna las filas existentes al restaurante inicial y elimina los índices únicos antiguos.
 
+**Migrar a la 1.0.2**: arrancar una vez y ejecutar [`db/migracion-1.0.2.sql`](src/main/resources/db/migracion-1.0.2.sql), que crea la zona "Sala" de cada restaurante y le asigna las mesas existentes.
+
+## Empleados y dispositivos
+
+El acceso tiene tres niveles, cada uno con su tipo de JWT (claim `typ`):
+
+| Token | Cómo se obtiene | Para qué sirve |
+|---|---|---|
+| `ADMIN` | `POST /api/auth/login` con código + PIN del restaurante | Backoffice: todo, incluida la gestión de empleados, dispositivos y zonas |
+| `DISPOSITIVO` (1 año) | `POST /api/auth/dispositivo` con código + PIN del restaurante, nombre y tipo (`TPV`, `COCINA`, `BARRA`) | Solo listar quién puede entrar (`GET /api/dispositivo/empleados`) y validar el PIN |
+| `EMPLEADO` (12 h) | `POST /api/auth/empleado` con `empleadoId` + PIN de 4 cifras, enviando el token del dispositivo | El trabajo del día; lleva el rol (`CAMARERO`, `ENCARGADO`, `BARRA`, `COCINA`) |
+
+- Cada dispositivo recibe una serie propia (`TPV1`, `COC1`...) que numera los tickets que cobra.
+- Tras 3 PIN erróneos seguidos el empleado queda bloqueado 30 s (`423`).
+- Cerrar caja (`POST /api/caja/cierre`) exige `ADMIN` o `ENCARGADO`.
+- Cada pago guarda quién lo cobró y desde qué dispositivo; el cierre de caja firma con el empleado si no se indica responsable.
+- Los tokens antiguos sin `typ` siguen valiendo como `ADMIN`. El WebSocket no admite tokens de dispositivo sin empleado.
+- Gestión (ADMIN): `GET/POST/PATCH /api/empleados`, `PATCH /api/empleados/{id}/pin`, `GET /api/dispositivos`, `PATCH /api/dispositivos/{id}?activo=false`.
+
+## Zonas y plano de mesas
+
+- `GET /api/zonas` devuelve cada zona con sus mesas (número, plazas, `forma` `REDONDA`/`RECTANGULAR`, `girada`, `posX`/`posY` en % del lienzo).
+- `PUT /api/zonas/{id}/mesas` guarda el plano entero de una zona en una transacción: crea las mesas sin id, actualiza las demás y quita las que faltan. Una mesa con pedidos o tickets no se quita (`409`).
+- El número de mesa es único en todo el restaurante, porque el cobro y la carta QR buscan las mesas por número.
+- Al dar de alta un restaurante se crea la zona "Sala".
+
+## Modo sin conexión
+
+El TPV puede seguir tomando comandas y cobrando sin internet y enviar su cola al recuperarla:
+
+- **Idempotencia**: cualquier `POST` con cabecera `Idempotency-Key` se procesa una sola vez. Un reintento con la misma clave recibe la respuesta guardada (con `Idempotent-Replay: true`); si aún se está procesando, `409`; si la clave se usó en otra ruta, `422`. Las respuestas de error no se guardan, para poder reintentar.
+- **Comandas atrasadas**: con `creadaSinConexion: true` (y `fechaHoraCliente`) la comanda no se recorta ni se rechaza por falta de raciones, porque la comida ya salió; las raciones quedan a 0 y se avisa. Desde la carta pública el flag se ignora.
+- **Numeración**: al cobrar un ticket entero recibe serie y número (`TPV1-000141`). Cada dispositivo tiene su serie, así que dos TPV sin conexión nunca repiten número. Un cobro hecho sin conexión manda en `numeroTicket` el número que usó; si ya existe, `409`.
+
+## OpenAPI
+
+El contrato del API está en `/v3/api-docs` y Swagger UI en `/swagger-ui/index.html` (públicos). El frontend genera sus tipos a partir de ahí.
+
 ## Stack técnico
 
 | Capa | Tecnología |
@@ -113,11 +151,12 @@ Un `ChannelInterceptor` rechaza suscripciones a otro restaurante, impide que una
 | Lenguaje / runtime | Java 21 |
 | Framework | Spring Boot 4 (Web, Data JPA, Security, WebSocket, Validation, Actuator) |
 | Persistencia | MySQL + Hibernate |
-| Auth | JWT (jjwt) — login por restaurante con código + PIN (bcrypt); claim `rid` con el tenant |
+| Auth | JWT (jjwt) — restaurante, dispositivo y empleado con PIN (bcrypt); claims `rid` (tenant) y `typ` (tipo de token) |
 | Multi-tenancy | Hibernate `@TenantId` (discriminador por columna) |
 | Tiempo real | STOMP sobre SockJS |
+| Contrato del API | OpenAPI 3 (springdoc) |
 | Build | Maven |
-| Frontend | JavaScript ES modules nativo, sin framework ni build step — enrutador propio, WebSocket client, diseño responsive |
+| Frontend | En diseño: React + TypeScript; TPV instalable con Tauri (Android y Windows) y que funciona sin conexión |
 | Despliegue | Local (MySQL 8); pendiente de nuevo hosting |
 
 ## Diseño destacado: módulo opcional por restaurante
@@ -129,7 +168,7 @@ Un `ChannelInterceptor` rechaza suscripciones a otro restaurante, impide que una
 
 ## Testing
 
-137 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, y `StompTenantInterceptorTest` el aislamiento del WebSocket. Cobertura deliberada de casos positivos y negativos.
+200 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, la idempotencia y la numeración de tickets. Cobertura deliberada de casos positivos y negativos.
 
 Requiere un MySQL local con la base `restaurante_db` y las credenciales en `env.properties`.
 

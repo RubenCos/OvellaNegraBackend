@@ -9,4 +9,6 @@ import java.util.Optional;
 public interface MesaRepository extends JpaRepository<Mesa, Long> {
     Optional<Mesa> findByNumero(Integer numero);
     List<Mesa> findByEstado(EstadoMesa estado);
+    List<Mesa> findByZonaIdOrderByNumeroAsc(Long zonaId);
+    boolean existsByZonaId(Long zonaId);
 }
