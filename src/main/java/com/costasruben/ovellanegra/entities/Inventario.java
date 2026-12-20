@@ -2,12 +2,13 @@ package com.costasruben.ovellanegra.entities;
 
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.TenantId;
 import lombok.*;
 
 import java.math.BigDecimal;
 
 @Entity
-@Table(name = "inventario")
+@Table(name = "inventario", uniqueConstraints = @UniqueConstraint(columnNames = {"restaurante_id", "nombre_ingrediente"}))
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class Inventario {
 
@@ -15,7 +16,12 @@ public class Inventario {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true)
+    /** Restaurante dueño de la fila: Hibernate lo rellena y filtra solo (multi-tenant por discriminador). */
+    @TenantId
+    @Column(name = "restaurante_id", nullable = false, updatable = false)
+    private Long restauranteId;
+
+    @Column(nullable = false)
     private String nombreIngrediente;
 
     /** Cantidad disponible en stock */

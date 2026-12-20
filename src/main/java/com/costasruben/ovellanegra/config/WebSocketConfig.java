@@ -1,7 +1,9 @@
 package com.costasruben.ovellanegra.config;
 
-
+import com.costasruben.ovellanegra.tenant.StompTenantInterceptor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
@@ -11,19 +13,31 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
 @EnableWebSocketMessageBroker
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
+    private final StompTenantInterceptor stompTenantInterceptor;
+    private final String[] allowedOrigins;
+
+    public WebSocketConfig(StompTenantInterceptor stompTenantInterceptor,
+                           @Value("${cors.allowed-origins}") String[] allowedOrigins) {
+        this.stompTenantInterceptor = stompTenantInterceptor;
+        this.allowedOrigins = allowedOrigins;
+    }
+
     @Override
     public void configureMessageBroker(MessageBrokerRegistry registry) {
-        // Prefijo para los tópicos a los que los clientes se suscriben
+        // Tópicos por restaurante: /topic/{rid}/cocina, /topic/{rid}/mesa/{id}, /topic/{rid}/carta
         registry.enableSimpleBroker("/topic");
-        // Prefijo para los mensajes enviados al servidor
         registry.setApplicationDestinationPrefixes("/app");
+    }
+
+    @Override
+    public void configureClientInboundChannel(ChannelRegistration registration) {
+        registration.interceptors(stompTenantInterceptor);
     }
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         registry.addEndpoint("/ws")
-                .setAllowedOriginPatterns("*")
+                .setAllowedOrigins(allowedOrigins)
                 .withSockJS();
     }
 }
-

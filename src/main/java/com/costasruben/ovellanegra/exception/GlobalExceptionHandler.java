@@ -9,6 +9,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
@@ -23,6 +24,23 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
                 "timestamp", LocalDateTime.now().toString(),
                 "error", ex.getMessage()
+        ));
+    }
+
+    @ExceptionHandler(ModuloDeshabilitadoException.class)
+    public ResponseEntity<Map<String, Object>> handleModuloDeshabilitado(ModuloDeshabilitadoException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                "timestamp", LocalDateTime.now().toString(),
+                "error", ex.getMessage()
+        ));
+    }
+
+    /** Respeta el código de un ResponseStatusException (si no, el handler genérico lo convertiría en 500). */
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, Object>> handleResponseStatus(ResponseStatusException ex) {
+        return ResponseEntity.status(ex.getStatusCode()).body(Map.of(
+                "timestamp", LocalDateTime.now().toString(),
+                "error", ex.getReason() != null ? ex.getReason() : ex.getStatusCode().toString()
         ));
     }
 

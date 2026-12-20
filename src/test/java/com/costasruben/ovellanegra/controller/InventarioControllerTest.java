@@ -3,6 +3,7 @@ package com.costasruben.ovellanegra.controller;
 import com.costasruben.ovellanegra.entities.Inventario;
 import com.costasruben.ovellanegra.service.InventarioService;
 import jakarta.persistence.EntityNotFoundException;
+import com.costasruben.ovellanegra.tenant.ModuloInventarioGuard;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -23,6 +24,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(InventarioController.class)
 @AutoConfigureMockMvc(addFilters = false)
 class InventarioControllerTest {
+
+    // Sin stub: exigirHabilitado() no lanza, es decir, el restaurante tiene el módulo activo.
+    @MockitoBean
+    private ModuloInventarioGuard moduloInventario;
 
     @Autowired
     private MockMvc mockMvc;

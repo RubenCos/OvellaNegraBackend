@@ -1,6 +1,7 @@
 package com.costasruben.ovellanegra.controller;
 
 import com.costasruben.ovellanegra.exception.RestauranteException;
+import com.costasruben.ovellanegra.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
@@ -41,9 +42,11 @@ public class MediaController {
         }
 
         String nombreArchivo = sanearNombreArchivo(file.getOriginalFilename());
+        String restaurante = String.valueOf(TenantContext.requerido());
 
         try {
-            Path carpeta = Paths.get(uploadDir, tipo).toAbsolutePath();
+            // Una carpeta por restaurante: dos clientes con "tortilla.jpg" no se pisan.
+            Path carpeta = Paths.get(uploadDir, restaurante, tipo).toAbsolutePath();
             Files.createDirectories(carpeta);
             // Copy explícito con REPLACE_EXISTING: si ya hay un archivo con ese
             // nombre (misma foto subida de nuevo, o nombre repetido entre
@@ -55,7 +58,7 @@ public class MediaController {
             throw new RestauranteException("No se pudo guardar la imagen: " + e.getMessage());
         }
 
-        return Map.of("url", "/uploads/" + tipo + "/" + nombreArchivo);
+        return Map.of("url", "/uploads/" + restaurante + "/" + tipo + "/" + nombreArchivo);
     }
 
     /**

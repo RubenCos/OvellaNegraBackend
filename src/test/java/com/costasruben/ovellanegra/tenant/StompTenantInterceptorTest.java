@@ -1,0 +1,116 @@
+package com.costasruben.ovellanegra.tenant;
+
+import com.costasruben.ovellanegra.entities.Restaurante;
+import com.costasruben.ovellanegra.repository.RestauranteRepository;
+import com.costasruben.ovellanegra.security.JwtService;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.MalformedJwtException;
+import org.junit.jupiter.api.Test;
+import org.springframework.messaging.Message;
+import org.springframework.messaging.MessagingException;
+import org.springframework.messaging.simp.stomp.StompCommand;
+import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
+import org.springframework.messaging.support.MessageBuilder;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class StompTenantInterceptorTest {
+
+    private final JwtService jwt = mock(JwtService.class);
+    private final RestauranteRepository repo = mock(RestauranteRepository.class);
+    private final StompTenantInterceptor interceptor = new StompTenantInterceptor(jwt, repo);
+
+    private Message<byte[]> frame(StompCommand cmd, Map<String, Object> sesion, String destino, String header, String valor) {
+        StompHeaderAccessor acc = StompHeaderAccessor.create(cmd);
+        acc.setSessionAttributes(sesion);
+        if (destino != null) acc.setDestination(destino);
+        if (header != null) acc.addNativeHeader(header, valor);
+        return MessageBuilder.createMessage(new byte[0], acc.getMessageHeaders());
+    }
+
+    private Map<String, Object> sesionPersonal(long rid) {
+        Map<String, Object> s = new HashMap<>();
+        Claims claims = mock(Claims.class);
+        when(jwt.validar("ok")).thenReturn(claims);
+        when(jwt.obtenerRestauranteId(claims)).thenReturn(rid);
+        interceptor.preSend(frame(StompCommand.CONNECT, s, null, "Authorization", "Bearer ok"), null);
+        return s;
+    }
+
+    private Map<String, Object> sesionPublica(long rid) {
+        Restaurante r = new Restaurante("A", "casa-a", "A", "h", false);
+        ReflectionTestUtils.setField(r, "id", rid);
+        when(repo.findBySlugAndActivoTrue("casa-a")).thenReturn(Optional.of(r));
+        Map<String, Object> s = new HashMap<>();
+        interceptor.preSend(frame(StompCommand.CONNECT, s, null, "restaurante", "casa-a"), null);
+        return s;
+    }
+
+    @Test
+    void personal_puedeSuscribirseACocinaDeSuRestaurante() {
+        Map<String, Object> s = sesionPersonal(3L);
+        interceptor.preSend(frame(StompCommand.SUBSCRIBE, s, "/topic/3/cocina", null, null), null);
+        assertThat(s).containsEntry("rid", 3L);
+    }
+
+    @Test
+    void personal_noPuedeSuscribirseAOtroRestaurante() {
+        Map<String, Object> s = sesionPersonal(3L);
+        assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.SUBSCRIBE, s, "/topic/4/cocina", null, null), null))
+                .isInstanceOf(MessagingException.class);
+    }
+
+    @Test
+    void publica_puedeSuscribirseACartaYMesaPeroNoACocina() {
+        Map<String, Object> s = sesionPublica(3L);
+        interceptor.preSend(frame(StompCommand.SUBSCRIBE, s, "/topic/3/carta", null, null), null);
+        interceptor.preSend(frame(StompCommand.SUBSCRIBE, s, "/topic/3/mesa/7", null, null), null);
+        assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.SUBSCRIBE, s, "/topic/3/cocina", null, null), null))
+                .isInstanceOf(MessagingException.class);
+    }
+
+    @Test
+    void publica_noPuedeEnviarMensajes() {
+        Map<String, Object> s = sesionPublica(3L);
+        assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.SEND, s, "/app/cocina/confirmar", null, null), null))
+                .isInstanceOf(MessagingException.class);
+    }
+
+    @Test
+    void connect_sinCredenciales_seRechaza() {
+        assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.CONNECT, new HashMap<>(), null, null, null), null))
+                .isInstanceOf(MessagingException.class);
+    }
+
+    @Test
+    void connect_conTokenInvalido_seRechaza() {
+        when(jwt.validar("malo")).thenThrow(new MalformedJwtException("x"));
+        assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.CONNECT, new HashMap<>(), null, "Authorization", "Bearer malo"), null))
+                .isInstanceOf(MessagingException.class);
+    }
+
+    @Test
+    void suscripcion_aTopicoDesconocido_seRechaza() {
+        Map<String, Object> s = sesionPersonal(3L);
+        assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.SUBSCRIBE, s, "/topic/cocina", null, null), null))
+                .isInstanceOf(MessagingException.class);
+    }
+
+    @Test
+    void beforeHandle_fijaElTenantYAfterLoLimpia() {
+        Map<String, Object> s = sesionPersonal(3L);
+        Message<byte[]> msg = frame(StompCommand.SEND, s, "/app/cocina/confirmar", null, null);
+        interceptor.beforeHandle(msg, null, null);
+        assertThat(TenantContext.get()).isEqualTo(3L);
+        interceptor.afterMessageHandled(msg, null, null, null);
+        assertThat(TenantContext.get()).isNull();
+    }
+}

@@ -2,6 +2,7 @@ package com.costasruben.ovellanegra.entities;
 
 import com.costasruben.ovellanegra.enums.EstadoComanda;
 import jakarta.persistence.*;
+import org.hibernate.annotations.TenantId;
 import lombok.*;
 
 import java.time.LocalDateTime;
@@ -16,6 +17,11 @@ public class Comanda {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    /** Restaurante dueño de la fila: Hibernate lo rellena y filtra solo (multi-tenant por discriminador). */
+    @TenantId
+    @Column(name = "restaurante_id", nullable = false, updatable = false)
+    private Long restauranteId;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "mesa_id")

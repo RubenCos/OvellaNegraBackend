@@ -4,7 +4,6 @@ package com.costasruben.ovellanegra.service.impl;
 import com.costasruben.ovellanegra.enums.TamanoRacion;
 import com.costasruben.ovellanegra.service.InventarioService;
 import jakarta.persistence.EntityNotFoundException;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,7 +19,6 @@ import java.util.List;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@ConditionalOnProperty(prefix = "app.modulo-inventario", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class InventarioServiceImpl implements InventarioService {
 
     private final InventarioRepository       inventarioRepository;

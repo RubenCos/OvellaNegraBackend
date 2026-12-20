@@ -3,8 +3,8 @@ package com.costasruben.ovellanegra.controller;
 
 import com.costasruben.ovellanegra.entities.Inventario;
 import com.costasruben.ovellanegra.service.InventarioService;
+import com.costasruben.ovellanegra.tenant.ModuloInventarioGuard;
 import lombok.RequiredArgsConstructor;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -17,10 +17,17 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/inventario")
 @RequiredArgsConstructor
-@ConditionalOnProperty(prefix = "app.modulo-inventario", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class InventarioController {
 
     private final InventarioService inventarioService;
+
+    private final ModuloInventarioGuard moduloInventario;
+
+    /** Se ejecuta antes de cada endpoint: 403 si el restaurante no tiene el módulo de inventario activo. */
+    @ModelAttribute
+    void exigirModuloInventario() {
+        moduloInventario.exigirHabilitado();
+    }
 
     @GetMapping
     public List<Inventario> listar() {

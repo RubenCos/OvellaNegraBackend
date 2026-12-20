@@ -1,11 +1,4 @@
 package com.costasruben.ovellanegra.dto;
 
-import lombok.AllArgsConstructor;
-import lombok.Data;
-
-@Data
-@AllArgsConstructor
-public class LoginResponse {
-    private String token;
-    private String restauranteCodigo;
-}
+/** slug: lo usa el backoffice para generar el QR de la carta (/api/public/{slug}/...). */
+public record LoginResponse(String token, String restauranteCodigo, String slug) {}

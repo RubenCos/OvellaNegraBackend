@@ -1,0 +1,104 @@
+package com.costasruben.ovellanegra.tenant;
+
+import com.costasruben.ovellanegra.repository.RestauranteRepository;
+import com.costasruben.ovellanegra.security.JwtService;
+import org.springframework.messaging.Message;
+import org.springframework.messaging.MessageChannel;
+import org.springframework.messaging.MessageHandler;
+import org.springframework.messaging.MessagingException;
+import org.springframework.messaging.simp.stomp.StompCommand;
+import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
+import org.springframework.messaging.support.ExecutorChannelInterceptor;
+import org.springframework.stereotype.Component;
+
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Aísla los restaurantes en el WebSocket.
+ * <ul>
+ *   <li>CONNECT con {@code Authorization: Bearer <jwt>} → sesión de personal del restaurante del token.</li>
+ *   <li>CONNECT con {@code restaurante: <slug>} → sesión pública (carta en mesa) de ese restaurante.</li>
+ *   <li>SUBSCRIBE solo a /topic/{rid}/... del propio restaurante; las públicas, solo a /carta y /mesa/{id}.</li>
+ *   <li>SEND (a /app/...) solo desde sesiones de personal.</li>
+ * </ul>
+ * Además fija {@link TenantContext} en el hilo que procesa cada mensaje.
+ */
+@Component
+public class StompTenantInterceptor implements ExecutorChannelInterceptor {
+
+    static final String ATTR_RID = "rid";
+    static final String ATTR_PUBLICA = "publica";
+    private static final Pattern TOPICO = Pattern.compile("^/topic/(\\d+)/(cocina|carta|mesa/\\d+)$");
+
+    private final JwtService jwtService;
+    private final RestauranteRepository restauranteRepository;
+
+    public StompTenantInterceptor(JwtService jwtService, RestauranteRepository restauranteRepository) {
+        this.jwtService = jwtService;
+        this.restauranteRepository = restauranteRepository;
+    }
+
+    @Override
+    public Message<?> preSend(Message<?> message, MessageChannel channel) {
+        StompHeaderAccessor acc = StompHeaderAccessor.wrap(message);
+        StompCommand cmd = acc.getCommand();
+        if (cmd == null) return message;
+        Map<String, Object> sesion = acc.getSessionAttributes();
+        switch (cmd) {
+            case CONNECT -> conectar(acc, sesion);
+            case SUBSCRIBE -> autorizarSuscripcion(acc.getDestination(), sesion);
+            case SEND -> {
+                if (sesion == null || !Boolean.FALSE.equals(sesion.get(ATTR_PUBLICA)))
+                    throw new MessagingException("Solo el personal puede enviar mensajes");
+            }
+            default -> { }
+        }
+        return message;
+    }
+
+    private void conectar(StompHeaderAccessor acc, Map<String, Object> sesion) {
+        if (sesion == null) throw new MessagingException("Sesión WebSocket sin atributos");
+        String auth = acc.getFirstNativeHeader("Authorization");
+        String slug = acc.getFirstNativeHeader("restaurante");
+        if (auth != null && auth.startsWith("Bearer ")) {
+            try {
+                sesion.put(ATTR_RID, jwtService.obtenerRestauranteId(jwtService.validar(auth.substring(7))));
+                sesion.put(ATTR_PUBLICA, false);
+            } catch (Exception e) {
+                throw new MessagingException("Token inválido");
+            }
+        } else if (slug != null) {
+            Long rid = restauranteRepository.findBySlugAndActivoTrue(slug)
+                    .map(r -> r.getId())
+                    .orElseThrow(() -> new MessagingException("Restaurante no encontrado"));
+            sesion.put(ATTR_RID, rid);
+            sesion.put(ATTR_PUBLICA, true);
+        } else {
+            throw new MessagingException("Falta token o restaurante");
+        }
+    }
+
+    private void autorizarSuscripcion(String destino, Map<String, Object> sesion) {
+        Matcher m = destino == null ? null : TOPICO.matcher(destino);
+        if (m == null || !m.matches() || sesion == null || sesion.get(ATTR_RID) == null)
+            throw new MessagingException("Suscripción no permitida: " + destino);
+        if (!sesion.get(ATTR_RID).equals(Long.valueOf(m.group(1))))
+            throw new MessagingException("Suscripción a otro restaurante: " + destino);
+        if (Boolean.TRUE.equals(sesion.get(ATTR_PUBLICA)) && m.group(2).equals("cocina"))
+            throw new MessagingException("La carta pública no puede suscribirse a cocina");
+    }
+
+    @Override
+    public Message<?> beforeHandle(Message<?> message, MessageChannel channel, MessageHandler handler) {
+        Map<String, Object> sesion = StompHeaderAccessor.wrap(message).getSessionAttributes();
+        if (sesion != null && sesion.get(ATTR_RID) instanceof Long rid) TenantContext.set(rid);
+        return message;
+    }
+
+    @Override
+    public void afterMessageHandled(Message<?> message, MessageChannel channel, MessageHandler handler, Exception ex) {
+        TenantContext.clear();
+    }
+}
