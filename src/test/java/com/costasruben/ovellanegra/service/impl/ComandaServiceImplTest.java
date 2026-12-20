@@ -14,10 +14,16 @@ import com.costasruben.ovellanegra.enums.Responsable;
 import com.costasruben.ovellanegra.enums.TamanoRacion;
 import com.costasruben.ovellanegra.exception.RestauranteException;
 import com.costasruben.ovellanegra.repository.*;
+import com.costasruben.ovellanegra.enums.RolEmpleado;
+import com.costasruben.ovellanegra.enums.TipoToken;
+import com.costasruben.ovellanegra.security.Sesion;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import com.costasruben.ovellanegra.service.InventarioService;
 import com.costasruben.ovellanegra.service.TiempoRealPublisher;
 import com.costasruben.ovellanegra.tenant.ModuloInventarioGuard;
 import jakarta.persistence.EntityNotFoundException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -25,6 +31,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -303,5 +310,68 @@ class ComandaServiceImplTest {
 
         assertThat(dto.getEstado()).isEqualTo(EstadoComanda.LISTA);
         verifyNoInteractions(inventarioService);
+    }
+
+    // ── Comandas tomadas sin conexión ───────────────────────────
+
+    private void comoEmpleado() {
+        Sesion sesion = new Sesion("Ana", 1L, TipoToken.EMPLEADO, 1L, "TPV1", 2L, "Ana", RolEmpleado.CAMARERO);
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(sesion, null, List.of()));
+    }
+
+    @AfterEach
+    void limpiarSeguridad() {
+        SecurityContextHolder.clearContext();
+    }
+
+    private CrearComandaRequest sinConexion(int cantidad) {
+        CrearComandaRequest req = requestConTamano(TamanoRacion.ENTERA, cantidad);
+        req.setCreadaSinConexion(true);
+        req.setFechaHoraCliente(LocalDateTime.of(2026, 12, 20, 21, 5));
+        return req;
+    }
+
+    @Test
+    void crearComanda_sinConexion_noRecortaYDejaLasRacionesACero() {
+        comoEmpleado();
+        Plato plato = platoConRaciones(new BigDecimal("2.0"));
+        when(mesaRepository.findById(10L)).thenReturn(java.util.Optional.of(mesa(EstadoMesa.OCUPADA)));
+        when(platoRepository.findById(3L)).thenReturn(java.util.Optional.of(plato));
+        when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        ComandaDto dto = comandaService.crearComanda(sinConexion(5));
+
+        assertThat(dto.getLineas()).singleElement().satisfies(l -> assertThat(l.getCantidad()).isEqualTo(5));
+        assertThat(plato.getRacionesDisponibles()).isEqualByComparingTo("0");
+        assertThat(plato.getDisponible()).isFalse();
+        assertThat(dto.getAvisos()).singleElement().asString().contains("sin conexión");
+        verify(tiempoReal).plato(plato);
+    }
+
+    @Test
+    void crearComanda_sinConexion_aceptaUnPlatoYaAgotadoYUsaLaHoraDelDispositivo() {
+        comoEmpleado();
+        when(mesaRepository.findById(10L)).thenReturn(java.util.Optional.of(mesa(EstadoMesa.OCUPADA)));
+        when(platoRepository.findById(3L)).thenReturn(java.util.Optional.of(plato(false)));
+        when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        ComandaDto dto = comandaService.crearComanda(sinConexion(1));
+
+        assertThat(dto.getLineas()).hasSize(1);
+        assertThat(dto.getFechaHora()).isEqualTo(LocalDateTime.of(2026, 12, 20, 21, 5));
+    }
+
+    @Test
+    void crearComanda_sinConexionDesdeLaCartaPublica_ignoraElFlagYRecorta() {
+        // Sin sesión de personal (carta QR): el flag no sirve para saltarse las raciones.
+        Plato plato = platoConRaciones(new BigDecimal("2.0"));
+        when(mesaRepository.findById(10L)).thenReturn(java.util.Optional.of(mesa(EstadoMesa.OCUPADA)));
+        when(platoRepository.findById(3L)).thenReturn(java.util.Optional.of(plato));
+        when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        ComandaDto dto = comandaService.crearComanda(sinConexion(5));
+
+        assertThat(dto.getLineas()).singleElement().satisfies(l -> assertThat(l.getCantidad()).isEqualTo(2));
+        assertThat(dto.getAvisos()).singleElement().asString().contains("Solo quedaban");
     }
 }

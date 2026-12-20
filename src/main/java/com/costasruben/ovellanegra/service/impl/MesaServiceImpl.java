@@ -6,6 +6,8 @@ import com.costasruben.ovellanegra.dto.MesaPosicionRequest;
 import com.costasruben.ovellanegra.entities.Mesa;
 import com.costasruben.ovellanegra.enums.EstadoMesa;
 import com.costasruben.ovellanegra.repository.MesaRepository;
+import com.costasruben.ovellanegra.repository.ZonaRepository;
+import com.costasruben.ovellanegra.enums.FormaMesa;
 import com.costasruben.ovellanegra.service.MesaService;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -19,10 +21,11 @@ import java.util.List;
 public class MesaServiceImpl implements MesaService {
 
     private final MesaRepository mesaRepository;
+    private final ZonaRepository zonaRepository;
 
     @Override
     public List<MesaDto> listarTodas() {
-        return mesaRepository.findAll().stream().map(this::toDto).toList();
+        return mesaRepository.findAll().stream().map(MesaServiceImpl::toDto).toList();
     }
 
     @Override
@@ -43,6 +46,10 @@ public class MesaServiceImpl implements MesaService {
                 .numero(dto.getNumero())
                 .capacidad(dto.getCapacidad())
                 .estado(EstadoMesa.LIBRE)
+                .zona(dto.getZonaId() == null ? null : zonaRepository.findById(dto.getZonaId())
+                        .orElseThrow(() -> new EntityNotFoundException("Zona no encontrada: " + dto.getZonaId())))
+                .forma(dto.getForma() != null ? dto.getForma() : FormaMesa.RECTANGULAR)
+                .girada(Boolean.TRUE.equals(dto.getGirada()))
                 .build();
         return toDto(mesaRepository.save(mesa));
     }
@@ -71,7 +78,8 @@ public class MesaServiceImpl implements MesaService {
                 .orElseThrow(() -> new EntityNotFoundException("Mesa no encontrada: " + id));
     }
 
-    private MesaDto toDto(Mesa m) {
+    /** También lo usa ZonaService para devolver el plano. */
+    public static MesaDto toDto(Mesa m) {
         MesaDto dto = new MesaDto();
         dto.setId(m.getId());
         dto.setNumero(m.getNumero());
@@ -79,6 +87,12 @@ public class MesaServiceImpl implements MesaService {
         dto.setEstado(m.getEstado());
         dto.setPosX(m.getPosX());
         dto.setPosY(m.getPosY());
+        if (m.getZona() != null) {
+            dto.setZonaId(m.getZona().getId());
+            dto.setZonaNombre(m.getZona().getNombre());
+        }
+        dto.setForma(m.getForma());
+        dto.setGirada(m.getGirada());
         return dto;
     }
 }

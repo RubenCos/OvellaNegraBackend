@@ -5,6 +5,7 @@ import com.costasruben.ovellanegra.dto.RestauranteDto;
 import com.costasruben.ovellanegra.entities.Restaurante;
 import com.costasruben.ovellanegra.exception.RestauranteException;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
+import com.costasruben.ovellanegra.service.ZonaService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -22,12 +23,14 @@ public class PlataformaController {
 
     private final RestauranteRepository restauranteRepository;
     private final PasswordEncoder passwordEncoder;
+    private final ZonaService zonaService;
     private final String apiKey;
 
     public PlataformaController(RestauranteRepository restauranteRepository, PasswordEncoder passwordEncoder,
-                                @Value("${plataforma.api-key}") String apiKey) {
+                                ZonaService zonaService, @Value("${plataforma.api-key}") String apiKey) {
         this.restauranteRepository = restauranteRepository;
         this.passwordEncoder = passwordEncoder;
+        this.zonaService = zonaService;
         this.apiKey = apiKey;
     }
 
@@ -46,6 +49,8 @@ public class PlataformaController {
 
         Restaurante r = new Restaurante(req.nombre(), req.slug(), req.codigo().toUpperCase(),
                 passwordEncoder.encode(req.pin()), req.inventarioHabilitado());
-        return RestauranteDto.of(restauranteRepository.save(r));
+        Restaurante creado = restauranteRepository.save(r);
+        zonaService.crearZonaPorDefecto(creado.getId());
+        return RestauranteDto.of(creado);
     }
 }

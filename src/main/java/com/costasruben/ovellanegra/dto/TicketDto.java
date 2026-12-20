@@ -19,6 +19,8 @@ public class TicketDto {
     private BigDecimal pendiente;
     private String metodoPago;
     private Boolean pagado;
+    /** Número de la factura simplificada (TPV1-000141); null hasta que se cobra entero. */
+    private String numeroCompleto;
     private List<LineaComandaDto> lineas;
     /** Recibo del pago que se acaba de procesar (solo en la respuesta de pagar()). */
     private ReciboDto ultimoRecibo;

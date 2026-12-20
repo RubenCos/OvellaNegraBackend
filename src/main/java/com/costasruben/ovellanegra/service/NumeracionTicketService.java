@@ -1,0 +1,61 @@
+package com.costasruben.ovellanegra.service;
+
+import com.costasruben.ovellanegra.entities.SerieTicket;
+import com.costasruben.ovellanegra.entities.Ticket;
+import com.costasruben.ovellanegra.repository.SerieTicketRepository;
+import com.costasruben.ovellanegra.repository.TicketRepository;
+import com.costasruben.ovellanegra.security.Sesion;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * Numeración correlativa de tickets, una serie por dispositivo (TPV1, TPV2...) y
+ * WEB para lo cobrado sin dispositivo. Al tener cada TPV su propia serie, dos
+ * dispositivos sin conexión nunca generan el mismo número.
+ */
+@Service
+public class NumeracionTicketService {
+
+    public static final String SERIE_WEB = "WEB";
+
+    private final SerieTicketRepository serieRepository;
+    private final TicketRepository ticketRepository;
+
+    public NumeracionTicketService(SerieTicketRepository serieRepository, TicketRepository ticketRepository) {
+        this.serieRepository = serieRepository;
+        this.ticketRepository = ticketRepository;
+    }
+
+    /**
+     * Asigna serie y número al ticket. Con {@code numeroDispositivo} (cobro hecho sin
+     * conexión) se respeta el que usó el TPV si está libre; si no, toca el siguiente de la serie.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void asignar(Ticket ticket, Long numeroDispositivo) {
+        if (ticket.getNumero() != null) return;
+        String serie = Sesion.actual().map(Sesion::serie).orElse(SERIE_WEB);
+        SerieTicket s = serieRepository.findBySerie(serie)
+                .orElseGet(() -> serieRepository.saveAndFlush(new SerieTicket(serie)));
+        long numero;
+        if (numeroDispositivo != null) {
+            if (ticketRepository.existsBySerieAndNumero(serie, numeroDispositivo))
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "El ticket " + formatear(serie, numeroDispositivo) + " ya existe.");
+            numero = numeroDispositivo;
+            s.setUltimo(Math.max(s.getUltimo(), numero));
+        } else {
+            numero = s.getUltimo() + 1;
+            s.setUltimo(numero);
+        }
+        ticket.setSerie(serie);
+        ticket.setNumero(numero);
+        ticket.setNumeroCompleto(formatear(serie, numero));
+    }
+
+    static String formatear(String serie, long numero) {
+        return serie + "-" + String.format("%06d", numero);
+    }
+}

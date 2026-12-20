@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Entity
-@Table(name = "tickets")
+@Table(name = "tickets", uniqueConstraints = @UniqueConstraint(columnNames = {"restaurante_id", "serie", "numero"}))
 @Getter
 @Setter
 @NoArgsConstructor
@@ -55,6 +55,15 @@ public class Ticket {
     @Column(nullable = false)
     @Builder.Default
     private Boolean pagado = false;
+
+    /** Serie y número de la factura simplificada; se asignan al cobrarlo entero (TPV1-000141). */
+    @Column(length = 20)
+    private String serie;
+
+    private Long numero;
+
+    @Column(length = 30)
+    private String numeroCompleto;
 
     @OneToMany(mappedBy = "ticket", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default

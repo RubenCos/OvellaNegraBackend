@@ -2,7 +2,10 @@ package com.costasruben.ovellanegra.tenant;
 
 import com.costasruben.ovellanegra.entities.Restaurante;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
+import com.costasruben.ovellanegra.enums.RolEmpleado;
+import com.costasruben.ovellanegra.enums.TipoToken;
 import com.costasruben.ovellanegra.security.JwtService;
+import com.costasruben.ovellanegra.security.Sesion;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.MalformedJwtException;
 import org.junit.jupiter.api.Test;
@@ -40,7 +43,7 @@ class StompTenantInterceptorTest {
         Map<String, Object> s = new HashMap<>();
         Claims claims = mock(Claims.class);
         when(jwt.validar("ok")).thenReturn(claims);
-        when(jwt.obtenerRestauranteId(claims)).thenReturn(rid);
+        when(jwt.leerSesion(claims)).thenReturn(new Sesion("E", rid, TipoToken.EMPLEADO, 1L, "TPV1", 2L, "Ana", RolEmpleado.CAMARERO));
         interceptor.preSend(frame(StompCommand.CONNECT, s, null, "Authorization", "Bearer ok"), null);
         return s;
     }
@@ -112,5 +115,16 @@ class StompTenantInterceptorTest {
         assertThat(TenantContext.get()).isEqualTo(3L);
         interceptor.afterMessageHandled(msg, null, null, null);
         assertThat(TenantContext.get()).isNull();
+    }
+
+    @Test
+    void tokenDeDispositivoSinEmpleado_noPuedeConectar() {
+        Claims claims = mock(Claims.class);
+        when(jwt.validar("disp")).thenReturn(claims);
+        when(jwt.leerSesion(claims)).thenReturn(new Sesion("TPV1", 3L, TipoToken.DISPOSITIVO, 1L, "TPV1", null, null, null));
+        Map<String, Object> s = new HashMap<>();
+        assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.CONNECT, s, null, "Authorization", "Bearer disp"), null))
+                .isInstanceOf(MessagingException.class);
+        assertThat(s).doesNotContainKey(StompTenantInterceptor.ATTR_RID);
     }
 }

@@ -7,6 +7,8 @@ import com.costasruben.ovellanegra.exception.RestauranteException;
 import com.costasruben.ovellanegra.repository.*;
 import com.costasruben.ovellanegra.service.CobroService;
 import com.costasruben.ovellanegra.service.ComandaService;
+import com.costasruben.ovellanegra.service.NumeracionTicketService;
+import com.costasruben.ovellanegra.security.Sesion;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,6 +35,7 @@ public class CobroServiceImpl implements CobroService {
     private final ComandaRepository comandaRepository;
     private final LineaComandaRepository lineaComandaRepository;
     private final ComandaService comandaService;
+    private final NumeracionTicketService numeracion;
 
     @Override
     @Transactional
@@ -95,11 +98,15 @@ public class CobroServiceImpl implements CobroService {
         // cuenta), se topa al pendiente en lugar de rechazar el cobro.
         BigDecimal importe = request.getImporte().min(pendiente).setScale(2, RoundingMode.HALF_UP);
 
+        Sesion autor = Sesion.actual().orElse(null);
         Pago pago = Pago.builder()
                 .ticket(ticket)
                 .importe(importe)
                 .metodoPago(request.getMetodoPago())
                 .fecha(LocalDateTime.now())
+                .empleadoId(autor == null ? null : autor.empleadoId())
+                .empleadoNombre(autor == null ? null : autor.empleadoNombre())
+                .dispositivoSerie(autor == null ? null : autor.serie())
                 .build();
         pagoRepository.save(pago);
         registrarLineasPagadas(pago, request.getLineas());
@@ -121,6 +128,7 @@ public class CobroServiceImpl implements CobroService {
         if (liquidado) {
             ticket.setPagado(true);
             ticket.setPagadoHastaAhora(ticket.getTotalConIva());
+            numeracion.asignar(ticket, request.getNumeroTicket());
             cerrarComandasDeLaMesa(mesa);
         } else {
             ticket.setPagado(false);
@@ -145,6 +153,8 @@ public class CobroServiceImpl implements CobroService {
     private ReciboDto toReciboDto(Pago pago, Mesa mesa) {
         ReciboDto dto = new ReciboDto();
         dto.setNumero(pago.getId());
+        dto.setTicketNumero(pago.getTicket().getNumeroCompleto());
+        dto.setEmpleadoNombre(pago.getEmpleadoNombre());
         dto.setFecha(pago.getFecha());
         dto.setMesaNumero(mesa.getNumero());
         dto.setMetodoPago(pago.getMetodoPago());
@@ -292,6 +302,7 @@ public class CobroServiceImpl implements CobroService {
         dto.setPendiente(calcularPendiente(t));
         dto.setMetodoPago(t.getMetodoPago());
         dto.setPagado(t.getPagado());
+        dto.setNumeroCompleto(t.getNumeroCompleto());
         dto.setLineas(mapLineas(t, mesa));
         return dto;
     }

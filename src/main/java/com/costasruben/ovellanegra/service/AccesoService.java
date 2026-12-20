@@ -1,0 +1,152 @@
+package com.costasruben.ovellanegra.service;
+
+import com.costasruben.ovellanegra.dto.*;
+import com.costasruben.ovellanegra.entities.Dispositivo;
+import com.costasruben.ovellanegra.entities.Empleado;
+import com.costasruben.ovellanegra.entities.Restaurante;
+import com.costasruben.ovellanegra.repository.DispositivoRepository;
+import com.costasruben.ovellanegra.repository.EmpleadoRepository;
+import com.costasruben.ovellanegra.repository.RestauranteRepository;
+import com.costasruben.ovellanegra.security.JwtService;
+import com.costasruben.ovellanegra.security.Sesion;
+import com.costasruben.ovellanegra.tenant.TenantRunner;
+import jakarta.persistence.EntityNotFoundException;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.List;
+
+/** Dispositivos registrados y empleados que entran en ellos con PIN. */
+@Service
+public class AccesoService {
+
+    static final int MAX_INTENTOS = 3;
+    static final Duration BLOQUEO = Duration.ofSeconds(30);
+
+    private final RestauranteRepository restauranteRepository;
+    private final DispositivoRepository dispositivoRepository;
+    private final EmpleadoRepository empleadoRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final JwtService jwtService;
+    private final TenantRunner tenantRunner;
+
+    public AccesoService(RestauranteRepository restauranteRepository, DispositivoRepository dispositivoRepository,
+                         EmpleadoRepository empleadoRepository, PasswordEncoder passwordEncoder,
+                         JwtService jwtService, TenantRunner tenantRunner) {
+        this.restauranteRepository = restauranteRepository;
+        this.dispositivoRepository = dispositivoRepository;
+        this.empleadoRepository = empleadoRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.jwtService = jwtService;
+        this.tenantRunner = tenantRunner;
+    }
+
+    /** La petición llega sin tenant (son las credenciales del restaurante), así que el alta va en su propia sesión. */
+    public DispositivoRegistradoDto registrarDispositivo(RegistrarDispositivoRequest req) {
+        Restaurante r = restauranteRepository.findByCodigoIgnoreCaseAndActivoTrue(req.codigo())
+                .filter(x -> passwordEncoder.matches(req.pin(), x.getPinHash()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Código o PIN incorrectos"));
+        Dispositivo d = tenantRunner.enTenant(r.getId(), () -> {
+            String prefijo = req.tipo().getPrefijoSerie();
+            int n = 1;
+            while (dispositivoRepository.existsBySerie(prefijo + n)) n++;
+            return dispositivoRepository.save(new Dispositivo(req.nombre(), req.tipo(), prefijo + n));
+        });
+        String token = jwtService.generarTokenDispositivo(r.getId(), d.getId(), d.getSerie());
+        return new DispositivoRegistradoDto(token, DispositivoDto.of(d), r.getNombre(), r.getSlug());
+    }
+
+    @Transactional(readOnly = true)
+    public List<EmpleadoDto> empleadosParaEntrar() {
+        return empleadoRepository.findByActivoTrueOrderByNombreAsc().stream().map(EmpleadoDto::of).toList();
+    }
+
+    /**
+     * PIN del empleado desde un dispositivo activo. Tras {@value #MAX_INTENTOS} fallos
+     * seguidos el empleado queda bloqueado {@link #BLOQUEO}; un acierto pone el contador a cero.
+     * noRollbackFor: los fallos se cuentan aunque la respuesta sea un error.
+     */
+    @Transactional(noRollbackFor = ResponseStatusException.class)
+    public EmpleadoSesionDto entrarConPin(Sesion dispositivo, LoginEmpleadoRequest req) {
+        dispositivoRepository.findById(dispositivo.dispositivoId()).filter(Dispositivo::isActivo)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Dispositivo dado de baja"));
+        Empleado e = empleadoRepository.findById(req.empleadoId()).filter(Empleado::isActivo)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Empleado o PIN incorrectos"));
+
+        LocalDateTime ahora = LocalDateTime.now();
+        if (e.getBloqueadoHasta() != null && e.getBloqueadoHasta().isAfter(ahora)) {
+            long segundos = Duration.between(ahora, e.getBloqueadoHasta()).toSeconds() + 1;
+            throw new ResponseStatusException(HttpStatus.LOCKED, "Demasiados intentos. Prueba en " + segundos + " s.");
+        }
+        if (!passwordEncoder.matches(req.pin(), e.getPinHash())) {
+            int fallos = e.getIntentosFallidos() + 1;
+            if (fallos >= MAX_INTENTOS) {
+                e.setIntentosFallidos(0);
+                e.setBloqueadoHasta(ahora.plus(BLOQUEO));
+                throw new ResponseStatusException(HttpStatus.LOCKED,
+                        "Demasiados intentos. Prueba en " + BLOQUEO.toSeconds() + " s.");
+            }
+            e.setIntentosFallidos(fallos);
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,
+                    "PIN incorrecto. Quedan " + (MAX_INTENTOS - fallos) + " intentos.");
+        }
+        e.setIntentosFallidos(0);
+        e.setBloqueadoHasta(null);
+        String token = jwtService.generarTokenEmpleado(dispositivo, e.getId(), e.getNombre(), e.getRol());
+        return new EmpleadoSesionDto(token, EmpleadoDto.of(e), dispositivo.serie());
+    }
+
+    // ── Gestión desde el backoffice ─────────────────────────────
+
+    @Transactional(readOnly = true)
+    public List<EmpleadoDto> listarEmpleados() {
+        return empleadoRepository.findAllByOrderByNombreAsc().stream().map(EmpleadoDto::of).toList();
+    }
+
+    @Transactional
+    public EmpleadoDto crearEmpleado(EmpleadoRequest req) {
+        return EmpleadoDto.of(empleadoRepository.save(
+                new Empleado(req.nombre(), req.rol(), passwordEncoder.encode(req.pin()), req.color())));
+    }
+
+    @Transactional
+    public EmpleadoDto modificarEmpleado(Long id, EmpleadoCambiosRequest req) {
+        Empleado e = empleado(id);
+        if (req.nombre() != null) e.setNombre(req.nombre());
+        if (req.rol() != null) e.setRol(req.rol());
+        if (req.color() != null) e.setColor(req.color());
+        if (req.activo() != null) e.setActivo(req.activo());
+        return EmpleadoDto.of(e);
+    }
+
+    @Transactional
+    public void cambiarPin(Long id, CambiarPinRequest req) {
+        Empleado e = empleado(id);
+        e.setPinHash(passwordEncoder.encode(req.pin()));
+        e.setIntentosFallidos(0);
+        e.setBloqueadoHasta(null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<DispositivoDto> listarDispositivos() {
+        return dispositivoRepository.findAllByOrderByFechaAltaAsc().stream().map(DispositivoDto::of).toList();
+    }
+
+    @Transactional
+    public DispositivoDto activarDispositivo(Long id, boolean activo) {
+        Dispositivo d = dispositivoRepository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Dispositivo no encontrado: " + id));
+        d.setActivo(activo);
+        return DispositivoDto.of(d);
+    }
+
+    private Empleado empleado(Long id) {
+        return empleadoRepository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Empleado no encontrado: " + id));
+    }
+}

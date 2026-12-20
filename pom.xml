@@ -15,7 +15,7 @@
 
     <groupId>com.restaurante</groupId>
     <artifactId>restaurante-app</artifactId>
-    <version>1.0.1</version>
+    <version>1.0.2</version>
     <name>restaurante-app</name>
     <description>Sistema integral de gestión de restaurante</description>
 
@@ -85,6 +85,13 @@
             <artifactId>lombok</artifactId>
             <version>1.18.40</version>
             <optional>true</optional>
+        </dependency>
+
+        <!-- OpenAPI: contrato del API en /v3/api-docs y Swagger UI (el frontend genera sus tipos de aquí) -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>3.3.0</version>
         </dependency>
 
         <!-- Validation -->

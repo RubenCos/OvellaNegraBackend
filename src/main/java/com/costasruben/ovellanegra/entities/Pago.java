@@ -38,6 +38,15 @@ public class Pago {
     @Column(nullable = false)
     private LocalDateTime fecha;
 
+    /** Quién cobró y desde qué dispositivo (null si fue desde el backoffice o antes de existir empleados). */
+    private Long empleadoId;
+
+    @Column(length = 60)
+    private String empleadoNombre;
+
+    @Column(length = 20)
+    private String dispositivoSerie;
+
     @PrePersist
     private void prePersist() {
         if (fecha == null) fecha = LocalDateTime.now();

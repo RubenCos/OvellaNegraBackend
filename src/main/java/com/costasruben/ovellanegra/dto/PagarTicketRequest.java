@@ -40,6 +40,13 @@ public class PagarTicketRequest {
     @Valid
     private List<LineaPagoRequest> lineas;
 
+    /**
+     * Solo para cobros hechos sin conexión: el número que el dispositivo ya usó
+     * en su serie. Si no viene, lo asigna el servidor.
+     */
+    @Min(1)
+    private Long numeroTicket;
+
     public boolean isPagoTotal() {
         return Boolean.TRUE.equals(pagoTotal);
     }
