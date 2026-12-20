@@ -106,6 +106,12 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> handleGeneric(Exception ex) {
+        // Las de Spring MVC (405 método no permitido, 404 sin ruta, 415...) ya traen su estado.
+        if (ex instanceof org.springframework.web.ErrorResponse er && !er.getStatusCode().is5xxServerError()) {
+            return ResponseEntity.status(er.getStatusCode()).body(Map.of(
+                    "timestamp", LocalDateTime.now().toString(),
+                    "error", ex.getMessage()));
+        }
         log.error("Error interno no controlado", ex);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                 "timestamp", LocalDateTime.now().toString(),

@@ -5,10 +5,12 @@ import com.costasruben.ovellanegra.entities.Restaurante;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
 import com.costasruben.ovellanegra.tenant.TenantContext;
 import jakarta.persistence.EntityNotFoundException;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
-/** Módulos contratados por el restaurante autenticado. El backoffice monta su navegación con esto. */
+/**
+ * Módulos contratados por el restaurante autenticado. El backoffice monta su navegación con esto.
+ * Solo se consultan: los cambia la plataforma (PATCH /api/plataforma/restaurantes/{id}/modulos).
+ */
 @RestController
 @RequestMapping("/api/config")
 public class ConfigController {
@@ -23,15 +25,6 @@ public class ConfigController {
     @GetMapping("/modules")
     public ModulosConfigDto modules() {
         return new ModulosConfigDto(restauranteActual().isInventarioHabilitado());
-    }
-
-    /** PATCH /api/config/modules — body {"inventario": true|false} */
-    @PatchMapping("/modules")
-    @Transactional
-    public ModulosConfigDto actualizar(@RequestBody ModulosConfigDto dto) {
-        Restaurante r = restauranteActual();
-        r.setInventarioHabilitado(dto.isInventario());
-        return new ModulosConfigDto(restauranteRepository.save(r).isInventarioHabilitado());
     }
 
     private Restaurante restauranteActual() {

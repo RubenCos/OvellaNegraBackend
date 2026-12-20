@@ -7,6 +7,7 @@ import com.costasruben.ovellanegra.entities.Restaurante;
 import com.costasruben.ovellanegra.repository.DispositivoRepository;
 import com.costasruben.ovellanegra.repository.EmpleadoRepository;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
+import com.costasruben.ovellanegra.security.EstadoAccesoCache;
 import com.costasruben.ovellanegra.security.JwtService;
 import com.costasruben.ovellanegra.security.Sesion;
 import com.costasruben.ovellanegra.tenant.TenantRunner;
@@ -34,16 +35,18 @@ public class AccesoService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final TenantRunner tenantRunner;
+    private final EstadoAccesoCache estadoAcceso;
 
     public AccesoService(RestauranteRepository restauranteRepository, DispositivoRepository dispositivoRepository,
                          EmpleadoRepository empleadoRepository, PasswordEncoder passwordEncoder,
-                         JwtService jwtService, TenantRunner tenantRunner) {
+                         JwtService jwtService, TenantRunner tenantRunner, EstadoAccesoCache estadoAcceso) {
         this.restauranteRepository = restauranteRepository;
         this.dispositivoRepository = dispositivoRepository;
         this.empleadoRepository = empleadoRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.tenantRunner = tenantRunner;
+        this.estadoAcceso = estadoAcceso;
     }
 
     /** La petición llega sin tenant (son las credenciales del restaurante), así que el alta va en su propia sesión. */
@@ -142,6 +145,7 @@ public class AccesoService {
         Dispositivo d = dispositivoRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Dispositivo no encontrado: " + id));
         d.setActivo(activo);
+        estadoAcceso.invalidarDispositivo(id);
         return DispositivoDto.of(d);
     }
 

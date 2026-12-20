@@ -2,6 +2,7 @@ package com.costasruben.ovellanegra.tenant;
 
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
 import com.costasruben.ovellanegra.enums.TipoToken;
+import com.costasruben.ovellanegra.security.EstadoAccesoCache;
 import com.costasruben.ovellanegra.security.JwtService;
 import com.costasruben.ovellanegra.security.Sesion;
 import org.springframework.messaging.Message;
@@ -24,6 +25,8 @@ import java.util.regex.Pattern;
  *   <li>CONNECT con {@code restaurante: <slug>} → sesión pública (carta en mesa) de ese restaurante.</li>
  *   <li>SUBSCRIBE solo a /topic/{rid}/... del propio restaurante; las públicas, solo a /carta y /mesa/{id}.</li>
  *   <li>SEND (a /app/...) solo desde sesiones de personal.</li>
+ *   <li>Un restaurante suspendido no conecta, ni se suscribe, ni envía. Las suscripciones
+ *       ya abiertas siguen recibiendo hasta que el cliente reconecte.</li>
  * </ul>
  * Además fija {@link TenantContext} en el hilo que procesa cada mensaje.
  */
@@ -36,10 +39,13 @@ public class StompTenantInterceptor implements ExecutorChannelInterceptor {
 
     private final JwtService jwtService;
     private final RestauranteRepository restauranteRepository;
+    private final EstadoAccesoCache estadoAcceso;
 
-    public StompTenantInterceptor(JwtService jwtService, RestauranteRepository restauranteRepository) {
+    public StompTenantInterceptor(JwtService jwtService, RestauranteRepository restauranteRepository,
+                                  EstadoAccesoCache estadoAcceso) {
         this.jwtService = jwtService;
         this.restauranteRepository = restauranteRepository;
+        this.estadoAcceso = estadoAcceso;
     }
 
     @Override
@@ -50,10 +56,14 @@ public class StompTenantInterceptor implements ExecutorChannelInterceptor {
         Map<String, Object> sesion = acc.getSessionAttributes();
         switch (cmd) {
             case CONNECT -> conectar(acc, sesion);
-            case SUBSCRIBE -> autorizarSuscripcion(acc.getDestination(), sesion);
+            case SUBSCRIBE -> {
+                autorizarSuscripcion(acc.getDestination(), sesion);
+                exigirActivo(sesion);
+            }
             case SEND -> {
                 if (sesion == null || !Boolean.FALSE.equals(sesion.get(ATTR_PUBLICA)))
                     throw new MessagingException("Solo el personal puede enviar mensajes");
+                exigirActivo(sesion);
             }
             default -> { }
         }
@@ -74,6 +84,12 @@ public class StompTenantInterceptor implements ExecutorChannelInterceptor {
             // Un dispositivo sin empleado dentro no ve comandas: primero hay que entrar con PIN.
             if (token.tipo() == TipoToken.DISPOSITIVO)
                 throw new MessagingException("Entra con un empleado antes de conectarte");
+            if (token.tipo() == TipoToken.PLATAFORMA)
+                throw new MessagingException("La plataforma no se conecta al WebSocket de un restaurante");
+            if (!estadoAcceso.restauranteActivo(token.restauranteId()))
+                throw new MessagingException("Restaurante suspendido");
+            if (token.dispositivoId() != null && !estadoAcceso.dispositivoActivo(token.restauranteId(), token.dispositivoId()))
+                throw new MessagingException("Dispositivo revocado");
             sesion.put(ATTR_RID, token.restauranteId());
             sesion.put(ATTR_PUBLICA, false);
         } else if (slug != null) {
@@ -95,6 +111,11 @@ public class StompTenantInterceptor implements ExecutorChannelInterceptor {
             throw new MessagingException("Suscripción a otro restaurante: " + destino);
         if (Boolean.TRUE.equals(sesion.get(ATTR_PUBLICA)) && m.group(2).equals("cocina"))
             throw new MessagingException("La carta pública no puede suscribirse a cocina");
+    }
+
+    private void exigirActivo(Map<String, Object> sesion) {
+        if (sesion.get(ATTR_RID) instanceof Long rid && !estadoAcceso.restauranteActivo(rid))
+            throw new MessagingException("Restaurante suspendido");
     }
 
     @Override

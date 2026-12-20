@@ -42,7 +42,7 @@ El repositorio contiene el **backend** (Spring Boot). El **frontend** —backoff
 **🍽️ Backoffice de administración**
 - Gestión de carta: alta/edición de platos, disponibilidad, raciones disponibles hoy, alérgenos, fotos.
 - Dashboard con pulso del servicio en vivo (mesas, comandas activas, cobros pendientes).
-- **Módulo de inventariado contratable por restaurante**: control de stock de ingredientes, recetas (relación plato↔ingrediente) y descuento automático de stock al completar cada comanda. Cada restaurante lo activa o desactiva desde su configuración (`PATCH /api/config/modules`); si no lo tiene, sus endpoints responden 403 y no se descuenta stock.
+- **Módulo de inventariado contratable por restaurante**: control de stock de ingredientes, recetas (relación plato↔ingrediente) y descuento automático de stock al completar cada comanda. Lo activa o desactiva la plataforma según lo contratado (`PATCH /api/plataforma/restaurantes/{id}/modulos`); si no lo tiene, sus endpoints responden 403 y no se descuenta stock.
 
 **🏢 Multi-restaurante (SaaS)**
 - Varios restaurantes comparten instancia y base de datos sin ver datos ni comandas de los demás.
@@ -88,7 +88,7 @@ Cada restaurante es un *tenant*. Todas las tablas de negocio llevan `restaurante
 |---|---|---|
 | Personal (backoffice, TPV, cocina, barra) | Claim `rid` del JWT (ver *Empleados y dispositivos*) | `/api/**` |
 | Cliente en mesa (QR, sin login) | Slug en la URL | `/api/public/{slug}/carta`, `/mesas`, `/mesas/numero/{n}`, `/comandas`, `/comandas/mesa/{mesaId}` |
-| Plataforma (alta de restaurantes) | Cabecera `X-Platform-Key` | `POST /api/plataforma/restaurantes` |
+| Plataforma (operador del SaaS) | Token `PLATAFORMA` (sin restaurante) | `/api/plataforma/**` (ver *Plataforma*) |
 
 **WebSocket** (`/ws`, STOMP sobre SockJS): los tópicos llevan el id del restaurante.
 
@@ -101,12 +101,14 @@ Cada restaurante es un *tenant*. Todas las tablas de negocio llevan `restaurante
 Un `ChannelInterceptor` rechaza suscripciones a otro restaurante, impide que una sesión pública escuche `/cocina` o envíe mensajes, y fija el tenant en el hilo que procesa cada mensaje.
 
 **Configuración** (`env.properties` o variables de entorno):
-- `plataforma_api_key`: clave para dar de alta restaurantes (vacía = alta deshabilitada).
+- `plataforma_usuario` / `plataforma_password_hash`: usuario y bcrypt de la contraseña del operador del SaaS (vacíos = panel de plataforma deshabilitado).
 - `restaurante_codigo` / `restaurante_pin_hash`: solo se usan en el primer arranque para crear el restaurante inicial (`ovella-negra`).
 
 **Migrar una BD con datos de la 1.0.0**: arrancar la 1.0.1 una vez y ejecutar [`db/migracion-multitenant.sql`](src/main/resources/db/migracion-multitenant.sql), que asigna las filas existentes al restaurante inicial y elimina los índices únicos antiguos.
 
 **Migrar a la 1.0.2**: arrancar una vez y ejecutar [`db/migracion-1.0.2.sql`](src/main/resources/db/migracion-1.0.2.sql), que crea la zona "Sala" de cada restaurante y le asigna las mesas existentes.
+
+**Migrar a la 1.0.3**: arrancar una vez y ejecutar [`db/migracion-1.0.3.sql`](src/main/resources/db/migracion-1.0.3.sql), que rellena la fecha de alta de los restaurantes existentes. La clave `plataforma_api_key` deja de usarse: hay que sustituirla por `plataforma_usuario` y `plataforma_password_hash`.
 
 ## Empleados y dispositivos
 
@@ -144,6 +146,25 @@ El TPV puede seguir tomando comandas y cobrando sin internet y enviar su cola al
 
 El contrato del API está en `/v3/api-docs` y Swagger UI en `/swagger-ui/index.html` (públicos). El frontend genera sus tipos a partir de ahí.
 
+## Plataforma
+
+El operador del SaaS entra con `POST /api/plataforma/login {usuario, password}` y recibe un token `PLATAFORMA` (8 h, sin restaurante). Tras 5 contraseñas erróneas el login se bloquea 5 minutos (`423`). Ese token solo vale para `/api/plataforma/**`, y ningún token de restaurante entra ahí.
+
+| Endpoint | Qué hace |
+|---|---|
+| `POST /restaurantes` | Alta (crea también la zona "Sala") |
+| `GET /restaurantes` | Listado con estado, módulos, dispositivos y empleados activos y última comanda |
+| `GET /restaurantes/{id}` | Lo mismo más sus dispositivos |
+| `PATCH /restaurantes/{id}/suspension {motivo}` / `DELETE` | Suspender / reactivar |
+| `POST /restaurantes/{id}/pin` | Genera un PIN nuevo de 6 cifras y lo devuelve una sola vez |
+| `PATCH /restaurantes/{id}/modulos {inventario}` | Módulos contratados (el restaurante solo puede consultarlos en `GET /api/config/modules`) |
+| `PATCH /restaurantes/{id}/dispositivos/{did}?activo=false` | Revocar o reactivar un dispositivo |
+
+**Suspender y revocar cortan al momento**, también los tokens ya emitidos: cada petición comprueba que el restaurante y el dispositivo del token siguen activos (caché de 30 s que se invalida al cambiarlos).
+- Restaurante suspendido → `403 {"codigo":"RESTAURANTE_SUSPENDIDO"}`, la carta pública responde 404 y el WebSocket rechaza conexiones, suscripciones y envíos.
+- Dispositivo revocado → sus empleados reciben `401 {"codigo":"DISPOSITIVO_REVOCADO"}` y el TPV debe volver a registrarse.
+- Las suscripciones WebSocket ya abiertas siguen recibiendo hasta que el cliente reconecta.
+
 ## Stack técnico
 
 | Capa | Tecnología |
@@ -168,7 +189,7 @@ El contrato del API está en `/v3/api-docs` y Swagger UI en `/swagger-ui/index.h
 
 ## Testing
 
-200 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, la idempotencia y la numeración de tickets. Cobertura deliberada de casos positivos y negativos.
+238 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, la idempotencia y la numeración de tickets, y `PlataformaIntegracionTest` que suspender o revocar corta los tokens ya emitidos. Cobertura deliberada de casos positivos y negativos.
 
 Requiere un MySQL local con la base `restaurante_db` y las credenciales en `env.properties`.
 

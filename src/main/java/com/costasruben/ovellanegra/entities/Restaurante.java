@@ -2,6 +2,8 @@ package com.costasruben.ovellanegra.entities;
 
 import jakarta.persistence.*;
 
+import java.time.LocalDateTime;
+
 /**
  * Cliente del SaaS. Es la única entidad sin {@code @TenantId}: el resto de
  * tablas llevan {@code restaurante_id} y Hibernate las filtra por el tenant actual.
@@ -34,6 +36,14 @@ public class Restaurante {
     @Column(nullable = false)
     private boolean activo = true;
 
+    /** Null en los restaurantes anteriores a la 1.0.3 hasta pasar db/migracion-1.0.3.sql. */
+    private LocalDateTime fechaAlta;
+
+    private LocalDateTime suspendidoDesde;
+
+    @Column(length = 500)
+    private String motivoSuspension;
+
     protected Restaurante() {}
 
     public Restaurante(String nombre, String slug, String codigo, String pinHash, boolean inventarioHabilitado) {
@@ -42,7 +52,23 @@ public class Restaurante {
         this.codigo = codigo;
         this.pinHash = pinHash;
         this.inventarioHabilitado = inventarioHabilitado;
+        this.fechaAlta = LocalDateTime.now();
     }
+
+    /** Deja al restaurante sin servicio: ni login, ni tokens ya emitidos, ni carta pública. */
+    public void suspender(String motivo) {
+        this.activo = false;
+        this.suspendidoDesde = LocalDateTime.now();
+        this.motivoSuspension = motivo;
+    }
+
+    public void reactivar() {
+        this.activo = true;
+        this.suspendidoDesde = null;
+        this.motivoSuspension = null;
+    }
+
+    public void cambiarPin(String pinHash) { this.pinHash = pinHash; }
 
     public Long getId() { return id; }
     public String getNombre() { return nombre; }
@@ -52,4 +78,7 @@ public class Restaurante {
     public boolean isInventarioHabilitado() { return inventarioHabilitado; }
     public void setInventarioHabilitado(boolean inventarioHabilitado) { this.inventarioHabilitado = inventarioHabilitado; }
     public boolean isActivo() { return activo; }
+    public LocalDateTime getFechaAlta() { return fechaAlta; }
+    public LocalDateTime getSuspendidoDesde() { return suspendidoDesde; }
+    public String getMotivoSuspension() { return motivoSuspension; }
 }

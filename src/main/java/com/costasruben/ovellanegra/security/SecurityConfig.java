@@ -25,6 +25,7 @@ public class SecurityConfig {
     private final RestAuthenticationEntryPoint authenticationEntryPoint;
     private final RestauranteRepository restauranteRepository;
     private final IdempotenciaStore idempotenciaStore;
+    private final EstadoAccesoCache estadoAccesoCache;
 
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -52,8 +53,9 @@ public class SecurityConfig {
                         .requestMatchers("/uploads/**").permitAll()
                         // Cliente en mesa (QR): sin login, el restaurante sale del slug.
                         .requestMatchers("/api/public/**").permitAll()
-                        // Alta de restaurantes: la protege la cabecera X-Platform-Key en el controller.
-                        .requestMatchers("/api/plataforma/**").permitAll()
+                        // Operador del SaaS: su login es público; el resto, solo con token PLATAFORMA.
+                        .requestMatchers("/api/plataforma/login").permitAll()
+                        .requestMatchers("/api/plataforma/**").hasRole("PLATAFORMA")
                         // Un dispositivo sin nadie dentro solo puede mostrar quién entra y validar el PIN.
                         .requestMatchers("/api/auth/empleado", "/api/dispositivo/**").hasRole("DISPOSITIVO")
                         .requestMatchers("/api/empleados/**", "/api/dispositivos/**").hasRole("ADMIN")
@@ -62,7 +64,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/caja/cierre").hasAnyRole("ADMIN", "ENCARGADO")
                         .anyRequest().hasAnyRole("ADMIN", "EMPLEADO"))
                 .exceptionHandling(e -> e.authenticationEntryPoint(authenticationEntryPoint))
-                .addFilterBefore(new JwtAuthFilter(jwtService), UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(new JwtAuthFilter(jwtService, estadoAccesoCache), UsernamePasswordAuthenticationFilter.class)
                 // Después del JWT: necesita la autenticación ya resuelta para sacar el restaurante.
                 .addFilterAfter(new TenantFilter(restauranteRepository), JwtAuthFilter.class)
                 // Después del tenant: las claves de idempotencia son por restaurante.

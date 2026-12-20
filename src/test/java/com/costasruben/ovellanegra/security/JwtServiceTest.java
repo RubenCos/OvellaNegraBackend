@@ -67,4 +67,12 @@ class JwtServiceTest {
         String sinRid = Jwts.builder().subject("X").signWith(Keys.hmacShaKeyFor(CLAVE)).compact();
         assertThatThrownBy(() -> jwt.leerSesion(jwt.validar(sinRid))).isInstanceOf(JwtException.class);
     }
+
+    @Test
+    void tokenPlataforma_noLlevaRestaurante() {
+        Sesion s = jwt.leerSesion(jwt.validar(jwt.generarTokenPlataforma("operador")));
+        assertThat(s.tipo()).isEqualTo(TipoToken.PLATAFORMA);
+        assertThat(s.restauranteId()).isNull();
+        assertThat(s.subject()).isEqualTo("operador");
+    }
 }

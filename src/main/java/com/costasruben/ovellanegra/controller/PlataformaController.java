@@ -1,56 +1,68 @@
 package com.costasruben.ovellanegra.controller;
 
-import com.costasruben.ovellanegra.dto.CrearRestauranteRequest;
-import com.costasruben.ovellanegra.dto.RestauranteDto;
-import com.costasruben.ovellanegra.entities.Restaurante;
-import com.costasruben.ovellanegra.exception.RestauranteException;
-import com.costasruben.ovellanegra.repository.RestauranteRepository;
-import com.costasruben.ovellanegra.service.ZonaService;
+import com.costasruben.ovellanegra.dto.*;
+import com.costasruben.ovellanegra.service.PlataformaService;
 import jakarta.validation.Valid;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
+import java.util.List;
 
-/** Administración de la plataforma SaaS (alta de restaurantes). Protegido con la cabecera X-Platform-Key. */
+/** Panel del operador del SaaS. Todo menos /login exige un token PLATAFORMA (SecurityConfig). */
 @RestController
 @RequestMapping("/api/plataforma")
 public class PlataformaController {
 
-    private final RestauranteRepository restauranteRepository;
-    private final PasswordEncoder passwordEncoder;
-    private final ZonaService zonaService;
-    private final String apiKey;
+    private final PlataformaService plataformaService;
 
-    public PlataformaController(RestauranteRepository restauranteRepository, PasswordEncoder passwordEncoder,
-                                ZonaService zonaService, @Value("${plataforma.api-key}") String apiKey) {
-        this.restauranteRepository = restauranteRepository;
-        this.passwordEncoder = passwordEncoder;
-        this.zonaService = zonaService;
-        this.apiKey = apiKey;
+    public PlataformaController(PlataformaService plataformaService) {
+        this.plataformaService = plataformaService;
+    }
+
+    @PostMapping("/login")
+    public TokenDto login(@Valid @RequestBody LoginPlataformaRequest req) {
+        return plataformaService.login(req);
     }
 
     @PostMapping("/restaurantes")
     @ResponseStatus(HttpStatus.CREATED)
-    public RestauranteDto crear(@RequestHeader(value = "X-Platform-Key", required = false) String clave,
-                                @Valid @RequestBody CrearRestauranteRequest req) {
-        if (clave == null || apiKey.isBlank() || !MessageDigest.isEqual(
-                clave.getBytes(StandardCharsets.UTF_8), apiKey.getBytes(StandardCharsets.UTF_8))) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Clave de plataforma inválida");
-        }
-        if (restauranteRepository.existsBySlug(req.slug()))
-            throw new RestauranteException("Ya existe un restaurante con el slug '" + req.slug() + "'.");
-        if (restauranteRepository.existsByCodigoIgnoreCase(req.codigo()))
-            throw new RestauranteException("Ya existe un restaurante con el código '" + req.codigo() + "'.");
+    public RestauranteDto crear(@Valid @RequestBody CrearRestauranteRequest req) {
+        return plataformaService.crear(req);
+    }
 
-        Restaurante r = new Restaurante(req.nombre(), req.slug(), req.codigo().toUpperCase(),
-                passwordEncoder.encode(req.pin()), req.inventarioHabilitado());
-        Restaurante creado = restauranteRepository.save(r);
-        zonaService.crearZonaPorDefecto(creado.getId());
-        return RestauranteDto.of(creado);
+    @GetMapping("/restaurantes")
+    public List<RestauranteDto> listar() {
+        return plataformaService.listar();
+    }
+
+    @GetMapping("/restaurantes/{id}")
+    public RestauranteDetalleDto detalle(@PathVariable Long id) {
+        return plataformaService.detalle(id);
+    }
+
+    @PatchMapping("/restaurantes/{id}/suspension")
+    public RestauranteDto suspender(@PathVariable Long id, @Valid @RequestBody SuspenderRequest req) {
+        return plataformaService.suspender(id, req.motivo());
+    }
+
+    @DeleteMapping("/restaurantes/{id}/suspension")
+    public RestauranteDto reactivar(@PathVariable Long id) {
+        return plataformaService.reactivar(id);
+    }
+
+    @PostMapping("/restaurantes/{id}/pin")
+    public PinGeneradoDto restablecerPin(@PathVariable Long id) {
+        return plataformaService.restablecerPin(id);
+    }
+
+    @PatchMapping("/restaurantes/{id}/modulos")
+    public ModulosConfigDto cambiarModulos(@PathVariable Long id, @RequestBody ModulosConfigDto modulos) {
+        return plataformaService.cambiarModulos(id, modulos);
+    }
+
+    @PatchMapping("/restaurantes/{id}/dispositivos/{dispositivoId}")
+    public DispositivoDto activarDispositivo(@PathVariable Long id, @PathVariable Long dispositivoId,
+                                             @RequestParam boolean activo) {
+        return plataformaService.activarDispositivo(id, dispositivoId, activo);
     }
 }

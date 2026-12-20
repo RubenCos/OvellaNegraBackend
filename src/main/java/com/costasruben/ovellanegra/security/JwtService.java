@@ -28,6 +28,8 @@ public class JwtService {
     private static final Duration VIDA_DISPOSITIVO = Duration.ofDays(365);
     /** Un turno largo; al día siguiente el empleado vuelve a meter su PIN. */
     private static final Duration VIDA_EMPLEADO = Duration.ofHours(12);
+    /** Una jornada de trabajo en el panel de plataforma. */
+    private static final Duration VIDA_PLATAFORMA = Duration.ofHours(8);
 
     private final SecretKey key;
     private final long expirationMs;
@@ -59,6 +61,11 @@ public class JwtService {
                 .compact();
     }
 
+    /** Token del operador del SaaS: sin restaurante, solo sirve para /api/plataforma/**. */
+    public String generarTokenPlataforma(String usuario) {
+        return base(usuario, null, TipoToken.PLATAFORMA, VIDA_PLATAFORMA).compact();
+    }
+
     private JwtBuilder base(String subject, Long restauranteId, TipoToken tipo, Duration vida) {
         Date ahora = new Date();
         return Jwts.builder()
@@ -84,12 +91,16 @@ public class JwtService {
         return rid;
     }
 
-    /** Los tokens emitidos antes de existir "typ" son del restaurante, es decir, ADMIN. */
+    /**
+     * Los tokens emitidos antes de existir "typ" son del restaurante, es decir, ADMIN.
+     * Todos llevan restaurante salvo los de PLATAFORMA.
+     */
     public Sesion leerSesion(Claims claims) {
-        String tipo = claims.get(CLAIM_TIPO, String.class);
+        String typ = claims.get(CLAIM_TIPO, String.class);
+        TipoToken tipo = typ == null ? TipoToken.ADMIN : TipoToken.valueOf(typ);
         String rol = claims.get(CLAIM_ROL, String.class);
-        return new Sesion(claims.getSubject(), obtenerRestauranteId(claims),
-                tipo == null ? TipoToken.ADMIN : TipoToken.valueOf(tipo),
+        return new Sesion(claims.getSubject(),
+                tipo == TipoToken.PLATAFORMA ? null : obtenerRestauranteId(claims), tipo,
                 claims.get(CLAIM_DISPOSITIVO, Long.class), claims.get(CLAIM_SERIE, String.class),
                 claims.get(CLAIM_EMPLEADO, Long.class), claims.get(CLAIM_NOMBRE, String.class),
                 rol == null ? null : RolEmpleado.valueOf(rol));

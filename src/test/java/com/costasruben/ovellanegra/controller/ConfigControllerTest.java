@@ -15,8 +15,6 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Optional;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -57,15 +55,9 @@ class ConfigControllerTest {
     }
 
     @Test
-    void actualizar_activaElInventarioDelRestaurante() throws Exception {
-        Restaurante r = restaurante(false);
-        when(restauranteRepository.findById(1L)).thenReturn(Optional.of(r));
-        when(restauranteRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-
+    void elRestauranteYaNoPuedeCambiarSusModulos() throws Exception {
         mockMvc.perform(patch("/api/config/modules").contentType(MediaType.APPLICATION_JSON).content("{\"inventario\":true}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.inventario").value(true));
-        assertThat(r.isInventarioHabilitado()).isTrue();
+                .andExpect(status().isMethodNotAllowed());
     }
 
     @Test

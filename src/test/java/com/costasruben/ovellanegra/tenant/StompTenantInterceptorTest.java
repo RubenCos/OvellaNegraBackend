@@ -4,10 +4,12 @@ import com.costasruben.ovellanegra.entities.Restaurante;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
 import com.costasruben.ovellanegra.enums.RolEmpleado;
 import com.costasruben.ovellanegra.enums.TipoToken;
+import com.costasruben.ovellanegra.security.EstadoAccesoCache;
 import com.costasruben.ovellanegra.security.JwtService;
 import com.costasruben.ovellanegra.security.Sesion;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.MalformedJwtException;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessagingException;
@@ -22,6 +24,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -29,7 +32,14 @@ class StompTenantInterceptorTest {
 
     private final JwtService jwt = mock(JwtService.class);
     private final RestauranteRepository repo = mock(RestauranteRepository.class);
-    private final StompTenantInterceptor interceptor = new StompTenantInterceptor(jwt, repo);
+    private final EstadoAccesoCache estado = mock(EstadoAccesoCache.class);
+    private final StompTenantInterceptor interceptor = new StompTenantInterceptor(jwt, repo, estado);
+
+    @BeforeEach
+    void todoActivo() {
+        when(estado.restauranteActivo(anyLong())).thenReturn(true);
+        when(estado.dispositivoActivo(anyLong(), anyLong())).thenReturn(true);
+    }
 
     private Message<byte[]> frame(StompCommand cmd, Map<String, Object> sesion, String destino, String header, String valor) {
         StompHeaderAccessor acc = StompHeaderAccessor.create(cmd);
@@ -126,5 +136,31 @@ class StompTenantInterceptorTest {
         assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.CONNECT, s, null, "Authorization", "Bearer disp"), null))
                 .isInstanceOf(MessagingException.class);
         assertThat(s).doesNotContainKey(StompTenantInterceptor.ATTR_RID);
+    }
+
+    @Test
+    void tokenDePlataforma_noPuedeConectar() {
+        Claims claims = mock(Claims.class);
+        when(jwt.validar("plat")).thenReturn(claims);
+        when(jwt.leerSesion(claims)).thenReturn(new Sesion("admin", null, TipoToken.PLATAFORMA, null, null, null, null, null));
+        assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.CONNECT, new HashMap<>(), null, "Authorization", "Bearer plat"), null))
+                .isInstanceOf(MessagingException.class);
+    }
+
+    @Test
+    void restauranteSuspendido_noConectaNiSeSuscribeNiEnvia() {
+        Map<String, Object> s = sesionPersonal(3L);
+        when(estado.restauranteActivo(3L)).thenReturn(false);
+        assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.SUBSCRIBE, s, "/topic/3/cocina", null, null), null))
+                .isInstanceOf(MessagingException.class);
+        assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.SEND, s, "/app/cocina/confirmar", null, null), null))
+                .isInstanceOf(MessagingException.class);
+        assertThatThrownBy(() -> sesionPersonal(3L)).isInstanceOf(MessagingException.class);
+    }
+
+    @Test
+    void dispositivoRevocado_noPuedeConectar() {
+        when(estado.dispositivoActivo(3L, 1L)).thenReturn(false);
+        assertThatThrownBy(() -> sesionPersonal(3L)).isInstanceOf(MessagingException.class);
     }
 }

@@ -10,6 +10,7 @@ import com.costasruben.ovellanegra.enums.TipoToken;
 import com.costasruben.ovellanegra.repository.DispositivoRepository;
 import com.costasruben.ovellanegra.repository.EmpleadoRepository;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
+import com.costasruben.ovellanegra.security.EstadoAccesoCache;
 import com.costasruben.ovellanegra.security.JwtService;
 import com.costasruben.ovellanegra.security.Sesion;
 import com.costasruben.ovellanegra.tenant.TenantRunner;
@@ -41,6 +42,7 @@ class AccesoServiceTest {
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private JwtService jwtService;
     @Mock private TenantRunner tenantRunner;
+    @Mock private EstadoAccesoCache estadoAcceso;
 
     private AccesoService servicio;
     private final Sesion tpv = new Sesion("TPV1", 1L, TipoToken.DISPOSITIVO, 5L, "TPV1", null, null, null);
@@ -48,7 +50,7 @@ class AccesoServiceTest {
     @BeforeEach
     void setUp() {
         servicio = new AccesoService(restauranteRepository, dispositivoRepository, empleadoRepository,
-                passwordEncoder, jwtService, tenantRunner);
+                passwordEncoder, jwtService, tenantRunner, estadoAcceso);
     }
 
     private Restaurante ovella() {
