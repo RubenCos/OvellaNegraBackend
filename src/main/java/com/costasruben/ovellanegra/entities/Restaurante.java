@@ -36,6 +36,10 @@ public class Restaurante {
     @Column(nullable = false)
     private boolean activo = true;
 
+    /** Arqueo ciego: quien cierra caja en el TPV cuenta sin ver cuánto efectivo debería haber. */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean arqueoCiego;
+
     /** Null en los restaurantes anteriores a la 1.0.3 hasta pasar db/migracion-1.0.3.sql. */
     private LocalDateTime fechaAlta;
 
@@ -69,6 +73,8 @@ public class Restaurante {
     }
 
     public void cambiarPin(String pinHash) { this.pinHash = pinHash; }
+    public boolean isArqueoCiego() { return arqueoCiego; }
+    public void setArqueoCiego(boolean arqueoCiego) { this.arqueoCiego = arqueoCiego; }
 
     public Long getId() { return id; }
     public String getNombre() { return nombre; }

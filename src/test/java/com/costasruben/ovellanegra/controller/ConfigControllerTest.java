@@ -1,5 +1,11 @@
 package com.costasruben.ovellanegra.controller;
 
+import com.costasruben.ovellanegra.dto.CajaConfigDto;
+import com.costasruben.ovellanegra.service.CajaService;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
 import com.costasruben.ovellanegra.entities.Restaurante;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
 import com.costasruben.ovellanegra.tenant.TenantContext;
@@ -27,6 +33,7 @@ class ConfigControllerTest {
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private RestauranteRepository restauranteRepository;
+    @MockitoBean private CajaService cajaService;
 
     @BeforeEach
     void fijarRestaurante() { TenantContext.set(1L); }
@@ -64,5 +71,28 @@ class ConfigControllerTest {
     void modules_restauranteInexistente_devuelve404() throws Exception {
         when(restauranteRepository.findById(1L)).thenReturn(Optional.empty());
         mockMvc.perform(get("/api/config/modules")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void caja_devuelveElArqueoCiego() throws Exception {
+        when(cajaService.obtenerConfig()).thenReturn(new CajaConfigDto(true));
+        mockMvc.perform(get("/api/config/caja"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.arqueoCiego").value(true));
+    }
+
+    @Test
+    void caja_guardaElArqueoCiego() throws Exception {
+        when(cajaService.guardarConfig(any())).thenAnswer(i -> i.getArgument(0));
+        mockMvc.perform(patch("/api/config/caja").contentType(MediaType.APPLICATION_JSON).content("{\"arqueoCiego\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.arqueoCiego").value(false));
+    }
+
+    @Test
+    void caja_sinValor_devuelve400() throws Exception {
+        mockMvc.perform(patch("/api/config/caja").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
+        verify(cajaService, never()).guardarConfig(any());
     }
 }

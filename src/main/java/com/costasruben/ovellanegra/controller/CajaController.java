@@ -3,6 +3,8 @@ package com.costasruben.ovellanegra.controller;
 import com.costasruben.ovellanegra.dto.CerrarCajaRequest;
 import com.costasruben.ovellanegra.dto.CierreCajaDto;
 import com.costasruben.ovellanegra.dto.InformeCajaDto;
+import com.costasruben.ovellanegra.dto.MovimientoCajaDto;
+import com.costasruben.ovellanegra.dto.MovimientoCajaRequest;
 import com.costasruben.ovellanegra.service.CajaService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -19,16 +21,28 @@ public class CajaController {
 
     private final CajaService cajaService;
 
-    /** GET /api/caja/hoy — informe en vivo del periodo aún no cerrado */
+    /** GET /api/caja/hoy — informe X: el periodo aún no cerrado, en vivo */
     @GetMapping("/hoy")
     public InformeCajaDto getInformeHoy() {
         return cajaService.obtenerInformeHoy();
     }
 
-    /** POST /api/caja/cierre — persiste el cierre del periodo abierto */
+    /** POST /api/caja/cierre — cierre Z del periodo abierto. 409 si quedan mesas abiertas y no se fuerza. */
     @PostMapping("/cierre")
     public ResponseEntity<CierreCajaDto> cerrarCaja(@Valid @RequestBody CerrarCajaRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(cajaService.cerrarCaja(request));
+    }
+
+    /** POST /api/caja/movimientos — entrada o salida de efectivo (proveedor, propinas, cambio). ADMIN o ENCARGADO. */
+    @PostMapping("/movimientos")
+    public ResponseEntity<MovimientoCajaDto> registrarMovimiento(@Valid @RequestBody MovimientoCajaRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(cajaService.registrarMovimiento(request));
+    }
+
+    /** GET /api/caja/cierres/{id} — un Z con su informe congelado, para verlo o reimprimirlo */
+    @GetMapping("/cierres/{id}")
+    public CierreCajaDto getCierre(@PathVariable Long id) {
+        return cajaService.obtenerCierre(id);
     }
 
     /** GET /api/caja/cierres — histórico de cierres, más reciente primero */

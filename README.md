@@ -37,7 +37,10 @@ El repositorio contiene el **backend** (Spring Boot). El **frontend** —backoff
 
 **💳 Cobro y caja**
 - Generación de ticket por mesa, pago total o parcial por líneas, reimpresión de recibos.
-- Informe de caja en vivo y cierre de turno con cálculo de descuadre; histórico de cierres.
+- Informe X en vivo: totales por método, IVA por tipo (base y cuota), ventas por empleado, mesas aún abiertas y número del próximo Z.
+- Entradas y salidas de efectivo que no son cobros (proveedor, propinas, cambio), con concepto y quién las anotó; no se editan ni se borran.
+- Cierre Z numerado por restaurante e inmutable: guarda una instantánea del informe, así que un cobro posterior no lo cambia. Efectivo contado directo o por billetes y monedas; descuadre = contado − (fondo + efectivo cobrado + entradas − salidas).
+- Arqueo ciego opcional: quien cierra en el TPV cuenta sin ver cuánto debería haber. Con mesas abiertas, el cierre pide confirmación (`409` con la lista) y el Z deja constancia de quién lo forzó.
 
 **🍽️ Backoffice de administración**
 - Gestión de carta: alta/edición de platos, disponibilidad, raciones disponibles hoy, alérgenos, fotos.
@@ -110,6 +113,8 @@ Un `ChannelInterceptor` rechaza suscripciones a otro restaurante, impide que una
 
 **Migrar a la 1.0.3**: arrancar una vez y ejecutar [`db/migracion-1.0.3.sql`](src/main/resources/db/migracion-1.0.3.sql), que rellena la fecha de alta de los restaurantes existentes. La clave `plataforma_api_key` deja de usarse: hay que sustituirla por `plataforma_usuario` y `plataforma_password_hash`.
 
+**Migrar a la 1.0.4**: arrancar una vez y ejecutar [`db/migracion-1.0.4.sql`](src/main/resources/db/migracion-1.0.4.sql), que numera los cierres de caja anteriores (Z 1, 2, 3... por restaurante) y rellena su efectivo esperado.
+
 ## Empleados y dispositivos
 
 El acceso tiene tres niveles, cada uno con su tipo de JWT (claim `typ`):
@@ -122,7 +127,7 @@ El acceso tiene tres niveles, cada uno con su tipo de JWT (claim `typ`):
 
 - Cada dispositivo recibe una serie propia (`TPV1`, `COC1`...) que numera los tickets que cobra.
 - Tras 3 PIN erróneos seguidos el empleado queda bloqueado 30 s (`423`).
-- Cerrar caja (`POST /api/caja/cierre`) exige `ADMIN` o `ENCARGADO`.
+- Cerrar caja (`POST /api/caja/cierre`) y anotar entradas o salidas de efectivo (`POST /api/caja/movimientos`) exige `ADMIN` o `ENCARGADO`. El arqueo ciego lo activa solo el dueño (`PATCH /api/config/caja`).
 - Cada pago guarda quién lo cobró y desde qué dispositivo; el cierre de caja firma con el empleado si no se indica responsable.
 - Los tokens antiguos sin `typ` siguen valiendo como `ADMIN`. El WebSocket no admite tokens de dispositivo sin empleado.
 - Gestión (ADMIN): `GET/POST/PATCH /api/empleados`, `PATCH /api/empleados/{id}/pin`, `GET /api/dispositivos`, `PATCH /api/dispositivos/{id}?activo=false`.
@@ -189,7 +194,7 @@ El operador del SaaS entra con `POST /api/plataforma/login {usuario, password}` 
 
 ## Testing
 
-238 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, la idempotencia y la numeración de tickets, y `PlataformaIntegracionTest` que suspender o revocar corta los tokens ya emitidos. Cobertura deliberada de casos positivos y negativos.
+268 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, el arqueo ciego, la numeración de los Z por restaurante, la idempotencia y la numeración de tickets, y `PlataformaIntegracionTest` que suspender o revocar corta los tokens ya emitidos. Cobertura deliberada de casos positivos y negativos.
 
 Requiere un MySQL local con la base `restaurante_db` y las credenciales en `env.properties`.
 

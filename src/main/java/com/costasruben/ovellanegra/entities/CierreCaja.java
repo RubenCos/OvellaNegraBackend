@@ -1,6 +1,7 @@
 package com.costasruben.ovellanegra.entities;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.Immutable;
 import org.hibernate.annotations.TenantId;
 import lombok.*;
 
@@ -8,13 +9,15 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * Cierre de caja: reconciliación del efectivo físico contra lo calculado a
- * partir de los pagos del periodo [fechaInicio, fechaFin]. Tarjeta y Bizum
+ * Cierre de caja (Z): reconciliación del efectivo físico contra lo calculado a
+ * partir de los pagos y movimientos del periodo [fechaInicio, fechaFin]. Tarjeta y Bizum
  * liquidan electrónicamente y no requieren conteo, por eso solo el efectivo
- * tiene descuadre.
+ * tiene descuadre. Es inmutable: una vez guardado no cambia aunque lleguen cobros después.
  */
 @Entity
-@Table(name = "cierres_caja")
+@Immutable
+@Table(name = "cierres_caja",
+        uniqueConstraints = @UniqueConstraint(name = "uk_cierre_numero", columnNames = {"restaurante_id", "numero"}))
 @Getter
 @Setter
 @NoArgsConstructor
@@ -30,6 +33,9 @@ public class CierreCaja {
     @TenantId
     @Column(name = "restaurante_id", nullable = false, updatable = false)
     private Long restauranteId;
+
+    /** Número de Z, correlativo por restaurante. */
+    private Long numero;
 
     @Column(nullable = false)
     private LocalDateTime fechaInicio;
@@ -69,7 +75,19 @@ public class CierreCaja {
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal efectivoContado;
 
-    /** efectivoContado - fondoCaja - totalEfectivo: positivo = sobra dinero de ventas, negativo = falta. */
+    @Column(nullable = false, precision = 10, scale = 2, columnDefinition = "decimal(10,2) default 0")
+    @Builder.Default
+    private BigDecimal entradas = BigDecimal.ZERO;
+
+    @Column(nullable = false, precision = 10, scale = 2, columnDefinition = "decimal(10,2) default 0")
+    @Builder.Default
+    private BigDecimal salidas = BigDecimal.ZERO;
+
+    /** fondoCaja + totalEfectivo + entradas − salidas: lo que debería haber en el cajón. */
+    @Column(precision = 10, scale = 2)
+    private BigDecimal efectivoEsperado;
+
+    /** efectivoContado − efectivoEsperado: positivo = sobra, negativo = falta. */
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal descuadre;
 
@@ -78,4 +96,17 @@ public class CierreCaja {
 
     @Column(length = 500)
     private String notas;
+
+    /** Mesas que seguían abiertas al cerrar; si había alguna, quién confirmó el cierre. */
+    @Column(columnDefinition = "int default 0")
+    @Builder.Default
+    private Integer mesasAbiertas = 0;
+
+    @Column(length = 100)
+    private String forzadoPor;
+
+    /** Instantánea JSON del informe del periodo y del recuento: el Z se reimprime tal cual se cerró. */
+    @Lob
+    @Column(columnDefinition = "LONGTEXT")
+    private String instantanea;
 }

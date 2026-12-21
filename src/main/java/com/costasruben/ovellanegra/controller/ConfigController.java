@@ -1,30 +1,48 @@
 package com.costasruben.ovellanegra.controller;
 
+import com.costasruben.ovellanegra.dto.CajaConfigDto;
 import com.costasruben.ovellanegra.dto.ModulosConfigDto;
 import com.costasruben.ovellanegra.entities.Restaurante;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
+import com.costasruben.ovellanegra.service.CajaService;
 import com.costasruben.ovellanegra.tenant.TenantContext;
 import jakarta.persistence.EntityNotFoundException;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
 /**
- * Módulos contratados por el restaurante autenticado. El backoffice monta su navegación con esto.
- * Solo se consultan: los cambia la plataforma (PATCH /api/plataforma/restaurantes/{id}/modulos).
+ * Configuración del restaurante autenticado.
+ * Los módulos solo se consultan: los cambia la plataforma (PATCH /api/plataforma/restaurantes/{id}/modulos).
+ * Los ajustes de caja los cambia el dueño desde el backoffice.
  */
 @RestController
 @RequestMapping("/api/config")
 public class ConfigController {
 
     private final RestauranteRepository restauranteRepository;
+    private final CajaService cajaService;
 
-    public ConfigController(RestauranteRepository restauranteRepository) {
+    public ConfigController(RestauranteRepository restauranteRepository, CajaService cajaService) {
         this.restauranteRepository = restauranteRepository;
+        this.cajaService = cajaService;
     }
 
     /** GET /api/config/modules */
     @GetMapping("/modules")
     public ModulosConfigDto modules() {
         return new ModulosConfigDto(restauranteActual().isInventarioHabilitado());
+    }
+
+    /** GET /api/config/caja — ajustes de caja (arqueo ciego). */
+    @GetMapping("/caja")
+    public CajaConfigDto caja() {
+        return cajaService.obtenerConfig();
+    }
+
+    /** PATCH /api/config/caja — solo ADMIN. */
+    @PatchMapping("/caja")
+    public CajaConfigDto guardarCaja(@Valid @RequestBody CajaConfigDto config) {
+        return cajaService.guardarConfig(config);
     }
 
     private Restaurante restauranteActual() {

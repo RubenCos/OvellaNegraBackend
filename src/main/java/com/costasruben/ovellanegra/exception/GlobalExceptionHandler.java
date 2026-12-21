@@ -38,6 +38,15 @@ public class GlobalExceptionHandler {
         ));
     }
 
+    @ExceptionHandler(MesasAbiertasException.class)
+    public ResponseEntity<Map<String, Object>> handleMesasAbiertas(MesasAbiertasException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                "timestamp", LocalDateTime.now().toString(),
+                "error", ex.getMessage(),
+                "mesasAbiertas", ex.getMesas()
+        ));
+    }
+
     /** Respeta el código de un ResponseStatusException (si no, el handler genérico lo convertiría en 500). */
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<Map<String, Object>> handleResponseStatus(ResponseStatusException ex) {

@@ -4,6 +4,7 @@ import com.costasruben.ovellanegra.entities.Mesa;
 import com.costasruben.ovellanegra.entities.Plato;
 import com.costasruben.ovellanegra.entities.Restaurante;
 import com.costasruben.ovellanegra.enums.CategoriaPlato;
+import com.costasruben.ovellanegra.enums.EstadoMesa;
 import com.costasruben.ovellanegra.repository.*;
 import com.costasruben.ovellanegra.tenant.IdempotencyFilter;
 import com.costasruben.ovellanegra.tenant.TenantContext;
@@ -48,6 +49,7 @@ class SeguridadIntegracionTest {
     @Autowired private TicketRepository ticketRepository;
     @Autowired private PagoLineaRepository pagoLineaRepository;
     @Autowired private CierreCajaRepository cierreCajaRepository;
+    @Autowired private MovimientoCajaRepository movimientoCajaRepository;
     @Autowired private EmpleadoRepository empleadoRepository;
     @Autowired private DispositivoRepository dispositivoRepository;
     @Autowired private ZonaRepository zonaRepository;
@@ -117,6 +119,7 @@ class SeguridadIntegracionTest {
             pagoLineaRepository.deleteAll();
             ticketRepository.deleteAll();
             cierreCajaRepository.deleteAll();
+            movimientoCajaRepository.deleteAll();
             mesaRepository.deleteAll();
             platoRepository.deleteAll();
             empleadoRepository.deleteAll();
@@ -160,6 +163,64 @@ class SeguridadIntegracionTest {
         mockMvc.perform(json(post("/api/caja/cierre"), encargado, cierre))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.responsable").value("Xosé"));
+    }
+
+    @Test
+    void caja_movimientosYArqueoCiego_segunQuienLlama() throws Exception {
+        String camarero = entrar(camareroId, "1234");
+        String encargado = entrar(encargadoId, "1234");
+        String salida = "{\"tipo\":\"SALIDA\",\"importe\":20,\"concepto\":\"Proveedor pan\"}";
+
+        mockMvc.perform(json(post("/api/caja/movimientos"), camarero, salida)).andExpect(status().isForbidden());
+        mockMvc.perform(json(post("/api/caja/movimientos"), encargado, salida))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.empleado").value("Xosé"));
+
+        // Solo el dueño activa el arqueo ciego.
+        mockMvc.perform(json(patch("/api/config/caja"), encargado, "{\"arqueoCiego\":true}")).andExpect(status().isForbidden());
+        mockMvc.perform(json(patch("/api/config/caja"), admin, "{\"arqueoCiego\":true}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.arqueoCiego").value(true));
+
+        mockMvc.perform(json(get("/api/caja/hoy"), encargado, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ciego").value(true))
+                .andExpect(jsonPath("$.totalEfectivo").doesNotExist())
+                .andExpect(jsonPath("$.salidas").value(20.0));
+        mockMvc.perform(json(get("/api/caja/hoy"), admin, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ciego").value(false))
+                .andExpect(jsonPath("$.efectivoNeto").value(-20.0));
+    }
+
+    @Test
+    void caja_losZSeNumeranPorRestaurante_yConMesaAbiertaHayQueConfirmar() throws Exception {
+        String encargado = entrar(encargadoId, "1234");
+        String cierre = "{\"efectivoContado\":150,\"fondoCaja\":150}";
+
+        // Este restaurante es nuevo: su primer Z es el 1 aunque otros restaurantes de la BD ya tengan cierres.
+        mockMvc.perform(json(post("/api/caja/cierre"), encargado, cierre))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.numero").value(1));
+
+        enRestaurante(() -> {
+            Mesa m = mesaRepository.findById(mesaId).orElseThrow();
+            m.setEstado(EstadoMesa.OCUPADA);
+            return mesaRepository.save(m);
+        });
+        mockMvc.perform(json(post("/api/caja/cierre"), encargado, cierre))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.mesasAbiertas[0].numero").value(1));
+        MvcResult z2 = mockMvc.perform(json(post("/api/caja/cierre"), encargado,
+                        "{\"fondoCaja\":150,\"recuento\":{\"100\":1,\"50\":1},\"forzar\":true}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.numero").value(2))
+                .andExpect(jsonPath("$.efectivoContado").value(150.0))
+                .andExpect(jsonPath("$.forzadoPor").value("Xosé"))
+                .andReturn();
+
+        mockMvc.perform(json(get("/api/caja/cierres/" + leer(z2, "$.id")), admin, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.informe.mesasAbiertas[0].estado").value("OCUPADA"))
+                .andExpect(jsonPath("$.recuento['100']").value(1));
     }
 
     @Test

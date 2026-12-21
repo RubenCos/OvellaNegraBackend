@@ -1,5 +1,9 @@
 package com.costasruben.ovellanegra.repository;
 
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.repository.query.Param;
+
 import com.costasruben.ovellanegra.entities.Restaurante;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -26,4 +30,12 @@ public interface RestauranteRepository extends JpaRepository<Restaurante, Long> 
 
     @Query(value = "SELECT restaurante_id, MAX(fecha_hora) FROM comandas GROUP BY restaurante_id", nativeQuery = true)
     List<Object[]> ultimaComanda();
+
+    /**
+     * Bloquea la fila del restaurante hasta el commit. Lo usa el cierre de caja: dos cierres
+     * a la vez no pueden coger el mismo periodo ni el mismo número de Z.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from Restaurante r where r.id = :id")
+    Optional<Restaurante> bloquear(@Param("id") Long id);
 }

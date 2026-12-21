@@ -1,6 +1,13 @@
 package com.costasruben.ovellanegra.controller;
 
 import com.costasruben.ovellanegra.dto.CierreCajaDto;
+import com.costasruben.ovellanegra.dto.MesaAbiertaDto;
+import com.costasruben.ovellanegra.dto.MovimientoCajaDto;
+import com.costasruben.ovellanegra.enums.EstadoMesa;
+import com.costasruben.ovellanegra.enums.TipoMovimiento;
+import com.costasruben.ovellanegra.exception.MesasAbiertasException;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import com.costasruben.ovellanegra.dto.InformeCajaDto;
 import com.costasruben.ovellanegra.dto.PagoLogDto;
 import com.costasruben.ovellanegra.service.CajaService;
@@ -103,17 +110,112 @@ class CajaControllerTest {
     }
 
     @Test
-    void cerrarCaja_sinEfectivoContado_devuelve400ConDetalleDeCampos() throws Exception {
+    void cerrarCaja_sinEfectivoContadoNiRecuento_devuelveElErrorDelServicio() throws Exception {
+        when(cajaService.cerrarCaja(any())).thenThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "Indica el efectivo contado o el recuento por billetes y monedas"));
         String body = objectMapper.writeValueAsString(Map.of("fondoCaja", 50.00, "responsable", "Ana"));
 
         mockMvc.perform(post("/api/caja/cierre")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error").value("Datos inválidos"))
-                .andExpect(jsonPath("$.campos.efectivoContado").exists());
+                .andExpect(jsonPath("$.error").value("Indica el efectivo contado o el recuento por billetes y monedas"));
+    }
 
+    @Test
+    void cerrarCaja_conMesasAbiertas_devuelve409ConLaLista() throws Exception {
+        when(cajaService.cerrarCaja(any())).thenThrow(new MesasAbiertasException(
+                List.of(new MesaAbiertaDto(7, "Terraza", EstadoMesa.ESPERANDO_COBRO))));
+
+        mockMvc.perform(post("/api/caja/cierre")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"efectivoContado\":10,\"fondoCaja\":10}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("Queda 1 mesa abierta."))
+                .andExpect(jsonPath("$.mesasAbiertas[0].numero").value(7))
+                .andExpect(jsonPath("$.mesasAbiertas[0].zona").value("Terraza"));
+    }
+
+    @Test
+    void cerrarCaja_pasaRecuentoYForzarAlServicio() throws Exception {
+        when(cajaService.cerrarCaja(any())).thenReturn(cierreDto());
+
+        mockMvc.perform(post("/api/caja/cierre")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fondoCaja\":50,\"recuento\":{\"50\":2,\"0.50\":4},\"forzar\":true}"))
+                .andExpect(status().isCreated());
+
+        verify(cajaService).cerrarCaja(argThat(r -> r.isForzar()
+                && r.getRecuento().get("50") == 2 && r.getRecuento().get("0.50") == 4));
+    }
+
+    @Test
+    void cerrarCaja_conUnidadesNegativasEnElRecuento_devuelve400() throws Exception {
+        mockMvc.perform(post("/api/caja/cierre")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fondoCaja\":50,\"recuento\":{\"50\":-1}}"))
+                .andExpect(status().isBadRequest());
         verify(cajaService, never()).cerrarCaja(any());
+    }
+
+    @Test
+    void registrarMovimiento_valido_devuelve201() throws Exception {
+        when(cajaService.registrarMovimiento(any())).thenReturn(new MovimientoCajaDto(1L, LocalDateTime.now(),
+                TipoMovimiento.SALIDA, new BigDecimal("20.00"), "Proveedor pan", "Ana"));
+
+        mockMvc.perform(post("/api/caja/movimientos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tipo\":\"SALIDA\",\"importe\":20,\"concepto\":\"Proveedor pan\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.concepto").value("Proveedor pan"))
+                .andExpect(jsonPath("$.empleado").value("Ana"));
+    }
+
+    @Test
+    void registrarMovimiento_conImporteCero_devuelve400() throws Exception {
+        mockMvc.perform(post("/api/caja/movimientos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tipo\":\"SALIDA\",\"importe\":0,\"concepto\":\"Proveedor\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.campos.importe").value("El importe tiene que ser mayor que 0"));
+        verify(cajaService, never()).registrarMovimiento(any());
+    }
+
+    @Test
+    void registrarMovimiento_sinConcepto_devuelve400() throws Exception {
+        mockMvc.perform(post("/api/caja/movimientos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tipo\":\"ENTRADA\",\"importe\":5,\"concepto\":\"  \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.campos.concepto").value("Indica el concepto"));
+        verify(cajaService, never()).registrarMovimiento(any());
+    }
+
+    @Test
+    void registrarMovimiento_sinTipo_devuelve400() throws Exception {
+        mockMvc.perform(post("/api/caja/movimientos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"importe\":5,\"concepto\":\"Cambio\"}"))
+                .andExpect(status().isBadRequest());
+        verify(cajaService, never()).registrarMovimiento(any());
+    }
+
+    @Test
+    void getCierre_devuelveElZConSuNumero() throws Exception {
+        CierreCajaDto z = cierreDto();
+        z.setNumero(12L);
+        when(cajaService.obtenerCierre(1L)).thenReturn(z);
+        mockMvc.perform(get("/api/caja/cierres/1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.numero").value(12));
+    }
+
+    @Test
+    void getCierre_inexistente_devuelve404() throws Exception {
+        when(cajaService.obtenerCierre(99L)).thenThrow(new jakarta.persistence.EntityNotFoundException("Cierre no encontrado"));
+        mockMvc.perform(get("/api/caja/cierres/99"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("Cierre no encontrado"));
     }
 
     @Test
