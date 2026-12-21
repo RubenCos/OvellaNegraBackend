@@ -9,6 +9,7 @@ import com.costasruben.ovellanegra.repository.MesaRepository;
 import com.costasruben.ovellanegra.repository.ZonaRepository;
 import com.costasruben.ovellanegra.enums.FormaMesa;
 import com.costasruben.ovellanegra.service.MesaService;
+import com.costasruben.ovellanegra.service.TiempoRealPublisher;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -22,6 +23,7 @@ public class MesaServiceImpl implements MesaService {
 
     private final MesaRepository mesaRepository;
     private final ZonaRepository zonaRepository;
+    private final TiempoRealPublisher tiempoReal;
 
     @Override
     public List<MesaDto> listarTodas() {
@@ -59,7 +61,9 @@ public class MesaServiceImpl implements MesaService {
     public MesaDto cambiarEstado(Long id, EstadoMesa estado) {
         Mesa mesa = findById(id);
         mesa.setEstado(estado);
-        return toDto(mesaRepository.save(mesa));
+        Mesa guardada = mesaRepository.save(mesa);
+        tiempoReal.mesa(guardada);
+        return toDto(guardada);
     }
 
     @Override

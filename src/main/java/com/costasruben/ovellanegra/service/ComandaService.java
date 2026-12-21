@@ -1,5 +1,8 @@
 package com.costasruben.ovellanegra.service;
 
+import com.costasruben.ovellanegra.dto.AnularLineaRequest;
+import java.util.Optional;
+
 import com.costasruben.ovellanegra.dto.ComandaDto;
 import com.costasruben.ovellanegra.dto.CrearComandaRequest;
 import com.costasruben.ovellanegra.enums.EstadoComanda;
@@ -38,6 +41,13 @@ public interface ComandaService {
      *  - Todas LISTA              → comanda LISTA  (y descuenta stock)
      */
     ComandaDto cambiarEstadoLinea(Long comandaId, Long lineaId, EstadoLinea nuevoEstado);
+
+    /**
+     * Anula {@code cantidad} unidades de una línea sin cobrar y devuelve sus raciones a la carta.
+     * Si cocina aún no la ha empezado, la anula cualquiera; si no, solo ADMIN o ENCARGADO y con motivo.
+     * Devuelve la comanda actualizada, o vacío si se ha quedado sin líneas y se ha borrado.
+     */
+    Optional<ComandaDto> anularLinea(Long comandaId, Long lineaId, AnularLineaRequest request);
 
     List<ComandaDto> obtenerComandasActivas();
     List<ComandaDto> obtenerPorMesa(Long mesaId);

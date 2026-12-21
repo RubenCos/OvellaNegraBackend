@@ -91,6 +91,17 @@ class StompTenantInterceptorTest {
     }
 
     @Test
+    void sala_soloParaElPersonalDeSuRestaurante() {
+        Map<String, Object> personal = sesionPersonal(3L);
+        interceptor.preSend(frame(StompCommand.SUBSCRIBE, personal, "/topic/3/sala", null, null), null);
+        assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.SUBSCRIBE, personal, "/topic/4/sala", null, null), null))
+                .isInstanceOf(MessagingException.class);
+        Map<String, Object> publica = sesionPublica(3L);
+        assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.SUBSCRIBE, publica, "/topic/3/sala", null, null), null))
+                .isInstanceOf(MessagingException.class);
+    }
+
+    @Test
     void publica_noPuedeEnviarMensajes() {
         Map<String, Object> s = sesionPublica(3L);
         assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.SEND, s, "/app/cocina/confirmar", null, null), null))

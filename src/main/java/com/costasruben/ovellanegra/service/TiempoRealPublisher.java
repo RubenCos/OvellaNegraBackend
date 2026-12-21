@@ -2,14 +2,21 @@ package com.costasruben.ovellanegra.service;
 
 import com.costasruben.ovellanegra.dto.CartaEvento;
 import com.costasruben.ovellanegra.dto.ComandaDto;
+import com.costasruben.ovellanegra.dto.MesaEvento;
+import com.costasruben.ovellanegra.entities.Mesa;
 import com.costasruben.ovellanegra.entities.Plato;
 import com.costasruben.ovellanegra.tenant.TenantContext;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * Único punto que publica por WebSocket. Todos los tópicos llevan el id del
- * restaurante: /topic/{rid}/cocina, /topic/{rid}/mesa/{mesaId} y /topic/{rid}/carta.
+ * Único punto que publica por WebSocket. Todos los tópicos llevan el id del restaurante:
+ * /topic/{rid}/cocina, /topic/{rid}/mesa/{mesaId}, /topic/{rid}/carta y /topic/{rid}/sala.
+ * <p>
+ * Dentro de una transacción el aviso sale después del commit: así quien lo recibe y recarga
+ * ya ve los datos nuevos, y si la transacción se deshace no se avisa de nada.
  */
 @Component
 public class TiempoRealPublisher {
@@ -21,13 +28,35 @@ public class TiempoRealPublisher {
     }
 
     public void comanda(ComandaDto dto) {
-        String base = "/topic/" + TenantContext.requerido();
-        messagingTemplate.convertAndSend(base + "/cocina", dto);
-        messagingTemplate.convertAndSend(base + "/mesa/" + dto.getMesaId(), dto);
+        String base = base();
+        enviar(base + "/cocina", dto);
+        enviar(base + "/mesa/" + dto.getMesaId(), dto);
     }
 
     public void plato(Plato plato) {
-        messagingTemplate.convertAndSend("/topic/" + TenantContext.requerido() + "/carta",
+        enviar(base() + "/carta",
                 new CartaEvento(plato.getId(), Boolean.TRUE.equals(plato.getDisponible()), plato.getRacionesDisponibles()));
+    }
+
+    public void mesa(Mesa mesa) {
+        enviar(base() + "/sala", new MesaEvento(mesa.getId(), mesa.getNumero(),
+                mesa.getZona() == null ? null : mesa.getZona().getId(), mesa.getEstado()));
+    }
+
+    private static String base() {
+        return "/topic/" + TenantContext.requerido();
+    }
+
+    private void enviar(String destino, Object cuerpo) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            messagingTemplate.convertAndSend(destino, cuerpo);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                messagingTemplate.convertAndSend(destino, cuerpo);
+            }
+        });
     }
 }

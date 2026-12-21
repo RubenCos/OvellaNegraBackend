@@ -50,6 +50,7 @@ class SeguridadIntegracionTest {
     @Autowired private PagoLineaRepository pagoLineaRepository;
     @Autowired private CierreCajaRepository cierreCajaRepository;
     @Autowired private MovimientoCajaRepository movimientoCajaRepository;
+    @Autowired private LineaAnuladaRepository lineaAnuladaRepository;
     @Autowired private EmpleadoRepository empleadoRepository;
     @Autowired private DispositivoRepository dispositivoRepository;
     @Autowired private ZonaRepository zonaRepository;
@@ -120,6 +121,7 @@ class SeguridadIntegracionTest {
             ticketRepository.deleteAll();
             cierreCajaRepository.deleteAll();
             movimientoCajaRepository.deleteAll();
+            lineaAnuladaRepository.deleteAll();
             mesaRepository.deleteAll();
             platoRepository.deleteAll();
             empleadoRepository.deleteAll();
@@ -260,6 +262,79 @@ class SeguridadIntegracionTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.pagado").value(true))
                 .andExpect(jsonPath("$.numeroCompleto").value("TPV1-000001"));
+    }
+
+    @Test
+    void cuentaAPartesIguales_sinDesglose_liberaLaMesaAlCompletar() throws Exception {
+        String camarero = entrar(camareroId, "1234");
+        mockMvc.perform(json(post("/api/comandas"), camarero,
+                        "{\"mesaId\":" + mesaId + ",\"lineas\":[{\"platoId\":" + platoId + ",\"cantidad\":2}]}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(json(post("/api/cobro/ticket/1"), camarero, null)).andExpect(status().isOk());
+
+        // 22 € entre 3: 7,33 + 7,33 + 7,34, sin decir qué platos paga cada uno.
+        for (String parte : new String[]{"7.33", "7.33"}) {
+            mockMvc.perform(json(post("/api/cobro/pagar"), camarero,
+                            "{\"mesaNumero\":1,\"metodoPago\":\"EFECTIVO\",\"importe\":" + parte + "}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.pagado").value(false));
+        }
+        assertThat(enRestaurante(() -> mesaRepository.findById(mesaId).orElseThrow().getEstado())).isEqualTo(EstadoMesa.ESPERANDO_COBRO);
+
+        mockMvc.perform(json(post("/api/cobro/pagar"), camarero,
+                        "{\"mesaNumero\":1,\"metodoPago\":\"TARJETA\",\"importe\":7.34}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pagado").value(true))
+                .andExpect(jsonPath("$.metodoPago").value("MIXTO"))
+                .andExpect(jsonPath("$.ultimoRecibo.lineas[0].cantidad").value(2));
+        assertThat(enRestaurante(() -> mesaRepository.findById(mesaId).orElseThrow().getEstado())).isEqualTo(EstadoMesa.LIBRE);
+    }
+
+    @Test
+    void dosTpvSacanLaCuentaALaVez_unSoloTicketYSinBloqueos() throws Exception {
+        String camarero = entrar(camareroId, "1234");
+        mockMvc.perform(json(post("/api/comandas"), camarero,
+                        "{\"mesaId\":" + mesaId + ",\"lineas\":[{\"platoId\":" + platoId + ",\"cantidad\":1}]}"))
+                .andExpect(status().isCreated());
+
+        java.util.concurrent.ExecutorService hilos = java.util.concurrent.Executors.newFixedThreadPool(4);
+        try {
+            java.util.List<java.util.concurrent.Future<Integer>> respuestas = new java.util.ArrayList<>();
+            for (int i = 0; i < 4; i++)
+                respuestas.add(hilos.submit(() -> mockMvc.perform(json(post("/api/cobro/ticket/1"), camarero, null))
+                        .andReturn().getResponse().getStatus()));
+            for (var r : respuestas) assertThat(r.get()).isEqualTo(200);
+        } finally {
+            hilos.shutdown();
+        }
+        assertThat(enRestaurante(() -> ticketRepository.findByMesaId(mesaId))).hasSize(1);
+    }
+
+    @Test
+    void anularLinea_elCamareroSoloLoPendiente_yElEncargadoConMotivo() throws Exception {
+        String camarero = entrar(camareroId, "1234");
+        String encargado = entrar(encargadoId, "1234");
+        MvcResult res = mockMvc.perform(json(post("/api/comandas"), camarero,
+                        "{\"mesaId\":" + mesaId + ",\"lineas\":[{\"platoId\":" + platoId + ",\"cantidad\":3}]}"))
+                .andExpect(status().isCreated()).andReturn();
+        String comandaId = leer(res, "$.id"), lineaId = leer(res, "$.lineas[0].id");
+        String anular = "/api/comandas/" + comandaId + "/lineas/" + lineaId + "/anular";
+
+        mockMvc.perform(json(post(anular), camarero, "{\"cantidad\":1}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.lineas[0].cantidad").value(2));
+
+        mockMvc.perform(json(patch("/api/comandas/" + comandaId + "/lineas/" + lineaId + "/estado?estado=EN_PREPARACION"), encargado, null))
+                .andExpect(status().isOk());
+        mockMvc.perform(json(post(anular), camarero, "{\"cantidad\":1,\"motivo\":\"Cambio\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(json(post(anular), encargado, "{\"cantidad\":2}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(json(post(anular), encargado, "{\"cantidad\":2,\"motivo\":\"Se ha ido el cliente\"}"))
+                .andExpect(status().isNoContent());
+
+        assertThat(enRestaurante(() -> mesaRepository.findById(mesaId).orElseThrow().getEstado())).isEqualTo(EstadoMesa.LIBRE);
+        assertThat(enRestaurante(() -> lineaAnuladaRepository.findAll()))
+                .extracting(a -> a.getCantidad() + " " + a.getEmpleadoNombre() + " " + a.getEstadoPrevio())
+                .containsExactly("1 Ana PENDIENTE", "2 Xosé EN_PREPARACION");
     }
 
     @Test

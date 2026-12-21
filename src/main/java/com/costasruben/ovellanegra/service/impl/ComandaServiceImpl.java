@@ -1,5 +1,6 @@
 package com.costasruben.ovellanegra.service.impl;
 
+import com.costasruben.ovellanegra.dto.AnularLineaRequest;
 import com.costasruben.ovellanegra.dto.ComandaDto;
 import com.costasruben.ovellanegra.dto.CrearComandaRequest;
 import com.costasruben.ovellanegra.dto.LineaComandaDto;
@@ -7,6 +8,10 @@ import com.costasruben.ovellanegra.enums.EstadoComanda;
 import com.costasruben.ovellanegra.enums.EstadoLinea;
 import com.costasruben.ovellanegra.enums.EstadoMesa;
 import com.costasruben.ovellanegra.enums.Responsable;
+import com.costasruben.ovellanegra.enums.RolEmpleado;
+import com.costasruben.ovellanegra.enums.TipoToken;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import com.costasruben.ovellanegra.enums.TamanoRacion;
 import com.costasruben.ovellanegra.exception.RestauranteException;
 import com.costasruben.ovellanegra.security.Sesion;
@@ -27,6 +32,7 @@ import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 @Slf4j
 @Service
@@ -41,11 +47,15 @@ public class ComandaServiceImpl implements ComandaService {
     // El inventario es un módulo por restaurante: solo se descuenta stock si lo tiene activo.
     private final ModuloInventarioGuard  moduloInventario;
     private final TiempoRealPublisher    tiempoReal;
+    private final PagoLineaRepository    pagoLineaRepository;
+    private final TicketRepository       ticketRepository;
+    private final LineaAnuladaRepository lineaAnuladaRepository;
 
     @Override
     @Transactional
     public ComandaDto crearComanda(CrearComandaRequest request) {
-        Mesa mesa = mesaRepository.findById(request.getMesaId())
+        // Bloquear la mesa: dos TPV pidiendo a la vez para ella no crean dos comandas activas.
+        Mesa mesa = mesaRepository.bloquear(request.getMesaId())
                 .orElseThrow(() -> new EntityNotFoundException("Mesa no encontrada: " + request.getMesaId()));
 
         // Una mesa solo tiene una comanda activa a la vez: si ya existe, el pedido
@@ -83,6 +93,7 @@ public class ComandaServiceImpl implements ComandaService {
         if (mesa.getEstado() == EstadoMesa.LIBRE) {
             mesa.setEstado(EstadoMesa.OCUPADA);
             mesaRepository.save(mesa);
+            tiempoReal.mesa(mesa);
         }
 
         ComandaDto dto = toDto(saved);
@@ -168,6 +179,102 @@ public class ComandaServiceImpl implements ComandaService {
         ComandaDto dto = toDto(saved);
         tiempoReal.comanda(dto);
         return dto;
+    }
+
+    @Override
+    @Transactional
+    public Optional<ComandaDto> anularLinea(Long comandaId, Long lineaId, AnularLineaRequest request) {
+        Comanda comanda = comandaRepository.findByIdWithLineas(comandaId)
+                .orElseThrow(() -> new EntityNotFoundException("Comanda no encontrada: " + comandaId));
+        LineaComanda linea = comanda.getLineas().stream()
+                .filter(l -> l.getId().equals(lineaId)).findFirst()
+                .orElseThrow(() -> new EntityNotFoundException("Línea no encontrada: " + lineaId));
+        if (Boolean.TRUE.equals(comanda.getPagada()))
+            throw new RestauranteException("La comanda ya está cobrada");
+
+        Sesion autor = Sesion.actual().orElse(null);
+        String motivo = request.motivo() == null || request.motivo().isBlank() ? null : request.motivo().trim();
+        if (linea.getEstado() != EstadoLinea.PENDIENTE) {
+            boolean puede = autor != null && (autor.tipo() == TipoToken.ADMIN || autor.rol() == RolEmpleado.ENCARGADO);
+            if (!puede)
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cocina ya ha empezado este plato: solo un encargado puede anularlo");
+            if (motivo == null)
+                throw new RestauranteException("Indica el motivo: cocina ya ha empezado este plato");
+        }
+
+        int cobradas = pagoLineaRepository.findByLineaIdIn(List.of(lineaId)).stream().mapToInt(PagoLinea::getCantidad).sum();
+        int anulables = linea.getCantidad() - cobradas;
+        if (request.cantidad() > anulables)
+            throw new RestauranteException(anulables <= 0
+                    ? "Ese plato ya está cobrado"
+                    : "Solo se pueden anular " + anulables + " unidades sin cobrar");
+
+        Mesa mesa = comanda.getMesa();
+        mesaRepository.bloquear(mesa.getId()); // misma entidad gestionada; solo se toma el bloqueo
+        BigDecimal importeAnulado = linea.getPrecioUnitario().multiply(BigDecimal.valueOf(request.cantidad()));
+        Optional<Ticket> ticket = ticketRepository.findByMesaIdAndPagadoFalse(mesa.getId());
+        exigirQueCubraLoCobrado(ticket, mesa, importeAnulado);
+
+        lineaAnuladaRepository.save(LineaAnulada.builder()
+                .mesaNumero(mesa.getNumero()).comandaId(comandaId)
+                .platoId(linea.getPlato().getId()).platoNombre(linea.getPlato().getNombre())
+                .tamano(linea.getTamano()).cantidad(request.cantidad()).precioUnitario(linea.getPrecioUnitario())
+                .estadoPrevio(linea.getEstado()).motivo(motivo)
+                .empleadoId(autor == null ? null : autor.empleadoId())
+                .empleadoNombre(autor == null || autor.empleadoNombre() == null ? "Administración" : autor.empleadoNombre())
+                .build());
+        devolverRaciones(linea.getPlato(), linea.getTamano(), request.cantidad());
+
+        linea.setCantidad(linea.getCantidad() - request.cantidad());
+        if (linea.getCantidad() == 0) comanda.getLineas().remove(linea);
+        log.info("Anuladas {} x '{}' en la mesa {}", request.cantidad(), linea.getPlato().getNombre(), mesa.getNumero());
+
+        if (comanda.getLineas().isEmpty()) {
+            mesa.getComandas().remove(comanda);
+            comandaRepository.delete(comanda);
+            ComandaDto vacia = toDto(comanda);
+            tiempoReal.comanda(vacia);
+            liberarSiVacia(mesa, ticket);
+            return Optional.empty();
+        }
+        comanda.setEstado(derivarEstado(comanda));
+        ComandaDto dto = toDto(comandaRepository.save(comanda));
+        tiempoReal.comanda(dto);
+        return Optional.of(dto);
+    }
+
+    /** No se puede dejar la cuenta por debajo de lo que ya se ha cobrado a cuenta. */
+    private void exigirQueCubraLoCobrado(Optional<Ticket> ticket, Mesa mesa, BigDecimal importeAnulado) {
+        if (ticket.isEmpty() || ticket.get().getPagadoHastaAhora() == null
+                || ticket.get().getPagadoHastaAhora().signum() <= 0) return;
+        BigDecimal subtotal = comandaRepository.findComandasActivasPorMesa(mesa.getId()).stream()
+                .flatMap(c -> c.getLineas().stream())
+                .map(l -> l.getPrecioUnitario().multiply(BigDecimal.valueOf(l.getCantidad())))
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .subtract(importeAnulado);
+        BigDecimal total = subtotal.multiply(BigDecimal.ONE.add(
+                ticket.get().getIvaPorc().divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP)))
+                .setScale(2, RoundingMode.HALF_UP);
+        if (total.compareTo(ticket.get().getPagadoHastaAhora()) < 0)
+            throw new RestauranteException("La cuenta quedaría por debajo de lo ya cobrado (" + ticket.get().getPagadoHastaAhora() + " €)");
+    }
+
+    private void devolverRaciones(Plato plato, TamanoRacion tamano, int cantidad) {
+        if (plato.getRacionesDisponibles() == null) return;
+        BigDecimal multiplicador = tamano == TamanoRacion.MEDIA ? new BigDecimal("0.5") : BigDecimal.ONE;
+        plato.setRacionesDisponibles(plato.getRacionesDisponibles().add(multiplicador.multiply(BigDecimal.valueOf(cantidad))));
+        plato.setDisponible(true);
+        platoRepository.save(plato);
+        tiempoReal.plato(plato);
+    }
+
+    /** Sin nada pendiente, la mesa vuelve a estar libre y su ticket (sin cobros, ya comprobado) sobra. */
+    private void liberarSiVacia(Mesa mesa, Optional<Ticket> ticket) {
+        if (!comandaRepository.findComandasActivasPorMesa(mesa.getId()).isEmpty()) return;
+        ticket.ifPresent(ticketRepository::delete);
+        mesa.setEstado(EstadoMesa.LIBRE);
+        mesaRepository.save(mesa);
+        tiempoReal.mesa(mesa);
     }
 
     private void descontarStockSiProcede(Long comandaId) {

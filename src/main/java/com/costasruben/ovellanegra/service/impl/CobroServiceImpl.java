@@ -8,6 +8,7 @@ import com.costasruben.ovellanegra.repository.*;
 import com.costasruben.ovellanegra.service.CobroService;
 import com.costasruben.ovellanegra.service.ComandaService;
 import com.costasruben.ovellanegra.service.NumeracionTicketService;
+import com.costasruben.ovellanegra.service.TiempoRealPublisher;
 import com.costasruben.ovellanegra.security.Sesion;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -36,11 +37,12 @@ public class CobroServiceImpl implements CobroService {
     private final LineaComandaRepository lineaComandaRepository;
     private final ComandaService comandaService;
     private final NumeracionTicketService numeracion;
+    private final TiempoRealPublisher tiempoReal;
 
     @Override
     @Transactional
     public TicketDto generarTicketPorNumero(Integer mesaNumero) {
-        Mesa mesa = findMesaPorNumero(mesaNumero);
+        Mesa mesa = bloquearMesaPorNumero(mesaNumero);
         return generarTicketParaMesa(mesa);
     }
 
@@ -58,7 +60,8 @@ public class CobroServiceImpl implements CobroService {
     @Override
     @Transactional
     public TicketDto generarTicket(Long mesaId) {
-        Mesa mesa = findMesa(mesaId);
+        Mesa mesa = mesaRepository.bloquear(mesaId)
+                .orElseThrow(() -> new EntityNotFoundException("Mesa no encontrada: " + mesaId));
         return generarTicketParaMesa(mesa);
     }
 
@@ -76,7 +79,7 @@ public class CobroServiceImpl implements CobroService {
     @Override
     @Transactional
     public TicketDto pagar(PagarTicketRequest request) {
-        Mesa mesa = findMesaPorNumero(request.getMesaNumero());
+        Mesa mesa = bloquearMesaPorNumero(request.getMesaNumero());
 
         Ticket ticket = ticketRepository.findByMesaIdAndPagadoFalse(mesa.getId())
                 .orElseThrow(() -> new RestauranteException(
@@ -119,12 +122,12 @@ public class CobroServiceImpl implements CobroService {
         BigDecimal nuevoPagado = pagadoActual.add(importe).setScale(2, RoundingMode.HALF_UP);
         ticket.setPagadoHastaAhora(nuevoPagado);
 
-        // El saldo agregado por sí solo no basta: un cobro antiguo sin
-        // desglose de líneas (o un redondeo) puede dejarlo en 0 mientras
-        // quedan platos concretos sin marcar como cobrados. Solo se cierra
-        // la mesa cuando ambas condiciones coinciden.
+        // El pago que deja el saldo a 0 se lleva las unidades que aún no cubría ningún pago:
+        // así una cuenta dividida a partes iguales (pagos sin desglose) también cierra la mesa,
+        // y cada plato queda asignado a algún cobro.
         BigDecimal saldo = ticket.getTotalConIva().subtract(nuevoPagado).setScale(2, RoundingMode.HALF_UP);
-        boolean liquidado = saldo.compareTo(BigDecimal.ZERO) <= 0 && todasLasLineasCobradas(mesa.getId());
+        boolean liquidado = saldo.compareTo(BigDecimal.ZERO) <= 0;
+        if (liquidado) asignarLineasPendientes(pago, mesa.getId());
         if (liquidado) {
             ticket.setPagado(true);
             ticket.setPagadoHastaAhora(ticket.getTotalConIva());
@@ -198,6 +201,16 @@ public class CobroServiceImpl implements CobroService {
         }
     }
 
+    private void asignarLineasPendientes(Pago pago, Long mesaId) {
+        List<Comanda> comandas = comandaRepository.findComandasActivasPorMesa(mesaId);
+        Map<Long, Integer> cobrado = cantidadCobradaPorLinea(comandas);
+        comandas.stream().flatMap(c -> c.getLineas().stream()).forEach(l -> {
+            int resto = l.getCantidad() - cobrado.getOrDefault(l.getId(), 0);
+            if (resto > 0)
+                pagoLineaRepository.save(PagoLinea.builder().pago(pago).linea(l).cantidad(resto).build());
+        });
+    }
+
     /** True si cada línea sin cobrar de la mesa tiene ya toda su cantidad cubierta por PagoLinea. */
     private boolean todasLasLineasCobradas(Long mesaId) {
         List<Comanda> comandas = comandaRepository.findComandasActivasPorMesa(mesaId);
@@ -227,6 +240,7 @@ public class CobroServiceImpl implements CobroService {
 
         mesa.setEstado(EstadoMesa.LIBRE);
         mesaRepository.save(mesa);
+        tiempoReal.mesa(mesa);
     }
 
     private TicketDto generarTicketParaMesa(Mesa mesa) {
@@ -248,6 +262,7 @@ public class CobroServiceImpl implements CobroService {
 
                     mesa.setEstado(EstadoMesa.ESPERANDO_COBRO);
                     mesaRepository.save(mesa);
+                    tiempoReal.mesa(mesa);
 
                     return toDto(ticketRepository.save(ticket), mesa);
                 });
@@ -267,6 +282,11 @@ public class CobroServiceImpl implements CobroService {
     private Mesa findMesa(Long mesaId) {
         return mesaRepository.findById(mesaId)
                 .orElseThrow(() -> new EntityNotFoundException("Mesa no encontrada: " + mesaId));
+    }
+
+    private Mesa bloquearMesaPorNumero(Integer numero) {
+        return mesaRepository.bloquearPorNumero(numero)
+                .orElseThrow(() -> new EntityNotFoundException("Mesa no encontrada: " + numero));
     }
 
     private Mesa findMesaPorNumero(Integer numero) {
@@ -326,6 +346,7 @@ public class CobroServiceImpl implements CobroService {
                 dto.setPlatoId(linea.getPlato().getId());
                 dto.setPlatoNombre(linea.getPlato().getNombre());
                 dto.setCantidad(linea.getCantidad());
+                dto.setTamano(linea.getTamano());
                 dto.setPrecioUnitario(linea.getPrecioUnitario());
                 dto.setObservaciones(linea.getObservaciones());
                 dto.setEstado(linea.getEstado());

@@ -24,7 +24,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void configureMessageBroker(MessageBrokerRegistry registry) {
-        // Tópicos por restaurante: /topic/{rid}/cocina, /topic/{rid}/mesa/{id}, /topic/{rid}/carta
+        // Tópicos por restaurante: /topic/{rid}/cocina, /topic/{rid}/mesa/{id}, /topic/{rid}/carta, /topic/{rid}/sala
         registry.enableSimpleBroker("/topic");
         registry.setApplicationDestinationPrefixes("/app");
     }

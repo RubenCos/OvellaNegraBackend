@@ -34,9 +34,10 @@ El repositorio contiene el **backend** (Spring Boot). El **frontend** —backoff
 **🧑‍🍳 Camarero y mesas**
 - Mapa de mesas con estado (libre / ocupada / esperando cobro) y posición editable.
 - Entrega de líneas por responsable, independiente entre cocina y barra.
+- Anulación de platos sin cobrar (`POST /api/comandas/{id}/lineas/{lineaId}/anular`, `{cantidad, motivo}`): lo que cocina aún no ha empezado lo anula cualquiera; lo que ya está en preparación o listo, solo encargado o admin y con motivo. Devuelve las raciones a la carta, queda registrado quién, qué y por qué, y si la mesa se queda vacía vuelve a estar libre. No deja la cuenta por debajo de lo ya cobrado.
 
 **💳 Cobro y caja**
-- Generación de ticket por mesa, pago total o parcial por líneas, reimpresión de recibos.
+- Generación de ticket por mesa, pago total o parcial por líneas o a partes iguales, reimpresión de recibos. El pago que completa la cuenta se lleva los platos que ningún otro cubría, así que una cuenta dividida a partes también libera la mesa. Pedir, sacar la cuenta, cobrar y anular bloquean la fila de la mesa durante la transacción: dos TPV sobre la misma mesa a la vez se ponen en cola en vez de chocar o duplicar el ticket.
 - Informe X en vivo: totales por método, IVA por tipo (base y cuota), ventas por empleado, mesas aún abiertas y número del próximo Z.
 - Entradas y salidas de efectivo que no son cobros (proveedor, propinas, cambio), con concepto y quién las anotó; no se editan ni se borran.
 - Cierre Z numerado por restaurante e inmutable: guarda una instantánea del informe, así que un cobro posterior no lo cambia. Efectivo contado directo o por billetes y monedas; descuadre = contado − (fondo + efectivo cobrado + entradas − salidas).
@@ -100,8 +101,9 @@ Cada restaurante es un *tenant*. Todas las tablas de negocio llevan `restaurante
 | `/topic/{rid}/cocina` | Cada alta o cambio de comanda | Solo personal (CONNECT con `Authorization: Bearer <jwt>`) |
 | `/topic/{rid}/mesa/{mesaId}` | Estado de los pedidos de esa mesa | Personal y cliente (CONNECT con cabecera `restaurante: <slug>`) |
 | `/topic/{rid}/carta` | `{platoId, disponible, racionesDisponibles}` al cambiar raciones o disponibilidad | Personal y cliente |
+| `/topic/{rid}/sala` | `{id, numero, zonaId, estado}` cada vez que una mesa se ocupa, pide la cuenta o se libera | Solo personal |
 
-Un `ChannelInterceptor` rechaza suscripciones a otro restaurante, impide que una sesión pública escuche `/cocina` o envíe mensajes, y fija el tenant en el hilo que procesa cada mensaje.
+Los avisos salen después del commit de la transacción: quien los recibe y recarga ya ve los datos nuevos, y si algo falla no se avisa de nada. Un `ChannelInterceptor` rechaza suscripciones a otro restaurante, impide que una sesión pública escuche `/cocina` o `/sala` o envíe mensajes, y fija el tenant en el hilo que procesa cada mensaje.
 
 **Configuración** (`env.properties` o variables de entorno):
 - `plataforma_usuario` / `plataforma_password_hash`: usuario y bcrypt de la contraseña del operador del SaaS (vacíos = panel de plataforma deshabilitado).
@@ -194,7 +196,7 @@ El operador del SaaS entra con `POST /api/plataforma/login {usuario, password}` 
 
 ## Testing
 
-268 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, el arqueo ciego, la numeración de los Z por restaurante, la idempotencia y la numeración de tickets, y `PlataformaIntegracionTest` que suspender o revocar corta los tokens ya emitidos. Cobertura deliberada de casos positivos y negativos.
+285 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, el arqueo ciego, la numeración de los Z por restaurante, la anulación de platos por rol, la cuenta a partes iguales, cuatro TPV sacando la cuenta a la vez (un solo ticket), la idempotencia y la numeración de tickets, y `PlataformaIntegracionTest` que suspender o revocar corta los tokens ya emitidos. Cobertura deliberada de casos positivos y negativos.
 
 Requiere un MySQL local con la base `restaurante_db` y las credenciales en `env.properties`.
 

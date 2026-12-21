@@ -168,4 +168,25 @@ class CocinaControllerTest {
 
         verify(comandaService, never()).cambiarEstadoLinea(anyLong(), anyLong(), any());
     }
+
+    @Test
+    void anularLinea_devuelveLaComandaO204SiSeQuedaVacia() throws Exception {
+        when(comandaService.anularLinea(eq(1L), eq(7L), any())).thenReturn(java.util.Optional.of(comandaDto()));
+        mockMvc.perform(post("/api/comandas/1/lineas/7/anular").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"cantidad\":1}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(1));
+
+        when(comandaService.anularLinea(eq(1L), eq(8L), any())).thenReturn(java.util.Optional.empty());
+        mockMvc.perform(post("/api/comandas/1/lineas/8/anular").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"cantidad\":2,\"motivo\":\"Error\"}"))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void anularLinea_cantidadInvalida_400SinLlamarAlServicio() throws Exception {
+        mockMvc.perform(post("/api/comandas/1/lineas/7/anular").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"cantidad\":0}"))
+                .andExpect(status().isBadRequest());
+        verify(comandaService, never()).anularLinea(anyLong(), anyLong(), any());
+    }
 }

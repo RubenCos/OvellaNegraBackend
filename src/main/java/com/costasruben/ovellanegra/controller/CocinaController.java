@@ -1,6 +1,7 @@
 package com.costasruben.ovellanegra.controller;
 
 
+import com.costasruben.ovellanegra.dto.AnularLineaRequest;
 import com.costasruben.ovellanegra.dto.ComandaDto;
 import com.costasruben.ovellanegra.dto.CrearComandaRequest;
 import com.costasruben.ovellanegra.enums.EstadoComanda;
@@ -75,6 +76,18 @@ public class CocinaController {
             @PathVariable Long lineaId,
             @RequestParam EstadoLinea estado) {
         return comandaService.cambiarEstadoLinea(comandaId, lineaId, estado);
+    }
+
+    /**
+     * Anula unidades de una línea sin cobrar. 204 si la comanda se queda vacía y se borra.
+     * POST /api/comandas/{comandaId}/lineas/{lineaId}/anular
+     */
+    @PostMapping("/{comandaId}/lineas/{lineaId}/anular")
+    public ResponseEntity<ComandaDto> anularLinea(@PathVariable Long comandaId, @PathVariable Long lineaId,
+                                                  @Valid @RequestBody AnularLineaRequest request) {
+        return comandaService.anularLinea(comandaId, lineaId, request)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
     // ── WebSocket (STOMP) ─────────────────────────────────────
