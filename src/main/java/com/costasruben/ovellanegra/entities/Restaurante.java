@@ -48,6 +48,16 @@ public class Restaurante {
     @Column(length = 500)
     private String motivoSuspension;
 
+    /** Datos del emisor en sus facturas. Sin NIF no se generan registros Verifactu. */
+    @Column(length = 9)
+    private String nif;
+
+    @Column(length = 120)
+    private String razonSocial;
+
+    @Column(length = 200)
+    private String domicilio;
+
     protected Restaurante() {}
 
     public Restaurante(String nombre, String slug, String codigo, String pinHash, boolean inventarioHabilitado) {
@@ -72,6 +82,12 @@ public class Restaurante {
         this.motivoSuspension = null;
     }
 
+    public void cambiarDatosFiscales(String nif, String razonSocial, String domicilio) {
+        this.nif = nif;
+        this.razonSocial = razonSocial;
+        this.domicilio = domicilio;
+    }
+
     public void cambiarPin(String pinHash) { this.pinHash = pinHash; }
     public boolean isArqueoCiego() { return arqueoCiego; }
     public void setArqueoCiego(boolean arqueoCiego) { this.arqueoCiego = arqueoCiego; }
@@ -87,4 +103,7 @@ public class Restaurante {
     public LocalDateTime getFechaAlta() { return fechaAlta; }
     public LocalDateTime getSuspendidoDesde() { return suspendidoDesde; }
     public String getMotivoSuspension() { return motivoSuspension; }
+    public String getNif() { return nif; }
+    public String getRazonSocial() { return razonSocial; }
+    public String getDomicilio() { return domicilio; }
 }

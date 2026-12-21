@@ -13,4 +13,6 @@ public interface PagoLineaRepository extends JpaRepository<PagoLinea, Long> {
     List<PagoLinea> findByLineaIdIn(@Param("lineaIds") List<Long> lineaIds);
 
     List<PagoLinea> findByPagoId(Long pagoId);
+
+    List<PagoLinea> findByPagoTicketId(Long ticketId);
 }

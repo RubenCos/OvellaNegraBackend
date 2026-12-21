@@ -90,7 +90,7 @@ class PlataformaServiceTest {
             ReflectionTestUtils.setField(r, "id", 3L);
             return r;
         });
-        RestauranteDto dto = servicio.crear(new CrearRestauranteRequest("Casa Pepe", "casa-pepe", "pepe", "1234", false));
+        RestauranteDto dto = servicio.crear(new CrearRestauranteRequest("Casa Pepe", "casa-pepe", "pepe", "1234", false, null, null, null));
         assertThat(dto.codigo()).isEqualTo("PEPE");
         assertThat(dto.activo()).isTrue();
         assertThat(dto.fechaAlta()).isNotNull();
@@ -100,7 +100,7 @@ class PlataformaServiceTest {
     @Test
     void crear_conCodigoDuplicado_falla() {
         when(repo.existsByCodigoIgnoreCase("pepe")).thenReturn(true);
-        assertThatThrownBy(() -> servicio.crear(new CrearRestauranteRequest("Casa Pepe", "casa-pepe", "pepe", "1234", false)))
+        assertThatThrownBy(() -> servicio.crear(new CrearRestauranteRequest("Casa Pepe", "casa-pepe", "pepe", "1234", false, null, null, null)))
                 .isInstanceOf(RestauranteException.class);
         verify(repo, never()).save(any());
     }
@@ -192,5 +192,33 @@ class PlataformaServiceTest {
         when(repo.findById(9L)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> servicio.activarDispositivo(9L, 4L, false)).isInstanceOf(EntityNotFoundException.class);
         verifyNoInteractions(acceso);
+    }
+
+    @Test
+    void crear_conNif_loNormalizaYUsaElNombreSiNoHayRazonSocial() {
+        when(repo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        RestauranteDto dto = servicio.crear(new CrearRestauranteRequest("Casa Pepe", "casa-pepe", "pepe", "1234", false,
+                "b-12345674", " ", null));
+        assertThat(dto.nif()).isEqualTo("B12345674");
+        assertThat(dto.razonSocial()).isEqualTo("Casa Pepe");
+    }
+
+    @Test
+    void crear_conNifInvalido_falla() {
+        assertThatThrownBy(() -> servicio.crear(new CrearRestauranteRequest("Casa Pepe", "casa-pepe", "pepe", "1234", false,
+                "B12345675", "Casa Pepe SL", null)))
+                .isInstanceOf(RestauranteException.class).hasMessageContaining("NIF");
+        verify(repo, never()).save(any());
+    }
+
+    @Test
+    void cambiarDatosFiscales_validaYGuarda() {
+        Restaurante r = casa(1L);
+        servicio.cambiarDatosFiscales(1L, new DatosFiscalesRequest("12345678z", " Pepe Pérez ", "Rúa Nova 1"));
+        assertThat(r.getNif()).isEqualTo("12345678Z");
+        assertThat(r.getRazonSocial()).isEqualTo("Pepe Pérez");
+        assertThatThrownBy(() -> servicio.cambiarDatosFiscales(1L, new DatosFiscalesRequest("12345678A", "X", "Y")))
+                .isInstanceOf(RestauranteException.class);
+        assertThat(r.getNif()).isEqualTo("12345678Z");
     }
 }

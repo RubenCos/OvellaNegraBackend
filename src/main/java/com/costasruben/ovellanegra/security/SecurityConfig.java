@@ -65,6 +65,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/zonas/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/caja/cierre", "/api/caja/movimientos").hasAnyRole("ADMIN", "ENCARGADO")
                         .requestMatchers(HttpMethod.PATCH, "/api/config/caja").hasRole("ADMIN")
+                        // Facturas emitidas y devoluciones: solo quien responde de la caja.
+                        .requestMatchers("/api/cobro/tickets", "/api/cobro/tickets/**").hasAnyRole("ADMIN", "ENCARGADO")
                         .anyRequest().hasAnyRole("ADMIN", "EMPLEADO"))
                 .exceptionHandling(e -> e.authenticationEntryPoint(authenticationEntryPoint))
                 .addFilterBefore(new JwtAuthFilter(jwtService, estadoAccesoCache), UsernamePasswordAuthenticationFilter.class)

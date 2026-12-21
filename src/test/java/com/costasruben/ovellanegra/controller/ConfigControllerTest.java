@@ -95,4 +95,23 @@ class ConfigControllerTest {
                 .andExpect(status().isBadRequest());
         verify(cajaService, never()).guardarConfig(any());
     }
+
+    @Test
+    void fiscal_devuelveLosDatosDelEmisorYLaUrlDelQr() throws Exception {
+        Restaurante r = restaurante(false);
+        r.cambiarDatosFiscales("B12345674", "Casa R SL", "Rúa Nova 1");
+        when(restauranteRepository.findById(1L)).thenReturn(Optional.of(r));
+        mockMvc.perform(get("/api/config/fiscal"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nif").value("B12345674"))
+                .andExpect(jsonPath("$.razonSocial").value("Casa R SL"))
+                .andExpect(jsonPath("$.urlQr").value("https://prewww2.aeat.es/wlpl/TIKE-CONT/ValidarQR"));
+    }
+
+    @Test
+    void fiscal_sinNif_devuelveNifNulo() throws Exception {
+        when(restauranteRepository.findById(1L)).thenReturn(Optional.of(restaurante(false)));
+        mockMvc.perform(get("/api/config/fiscal"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.nif").doesNotExist());
+    }
 }

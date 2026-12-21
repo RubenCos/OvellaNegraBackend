@@ -18,6 +18,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -29,13 +30,14 @@ class PlataformaControllerTest {
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private PlataformaService plataformaService;
+    @MockitoBean private com.costasruben.ovellanegra.verifactu.VerifactuService verifactuService;
 
     private static final String ALTA =
             "{\"nombre\":\"Casa Pepe\",\"slug\":\"casa-pepe\",\"codigo\":\"pepe\",\"pin\":\"1234\",\"inventarioHabilitado\":true}";
 
     private static RestauranteDto casaPepe(boolean activo) {
         return new RestauranteDto(1L, "Casa Pepe", "casa-pepe", "PEPE", true, activo, LocalDateTime.now(),
-                activo ? null : LocalDateTime.now(), activo ? null : "Impago", 2, 5, null);
+                activo ? null : LocalDateTime.now(), activo ? null : "Impago", 2, 5, null, "B12345674", "Casa Pepe SL", "Rúa Nova 1");
     }
 
     @Test
@@ -149,5 +151,24 @@ class PlataformaControllerTest {
     @Test
     void dispositivo_sinParametroActivo_devuelve400() throws Exception {
         mockMvc.perform(patch("/api/plataforma/restaurantes/1/dispositivos/4")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void fiscal_valido_yIncompleto() throws Exception {
+        when(plataformaService.cambiarDatosFiscales(eq(1L), any())).thenReturn(casaPepe(true));
+        mockMvc.perform(patch("/api/plataforma/restaurantes/1/fiscal").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nif\":\"B12345674\",\"razonSocial\":\"Casa Pepe SL\",\"domicilio\":\"Rúa Nova 1\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.nif").value("B12345674"));
+        mockMvc.perform(patch("/api/plataforma/restaurantes/1/fiscal").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nif\":\"B12345674\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void verifactu_devuelveElResumen() throws Exception {
+        when(verifactuService.resumen(1L)).thenReturn(new VerifactuResumenDto(true, false, 3, 10, 0, 1, List.of()));
+        mockMvc.perform(get("/api/plataforma/restaurantes/1/verifactu"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.pendientes").value(3))
+                .andExpect(jsonPath("$.rechazados").value(1));
     }
 }

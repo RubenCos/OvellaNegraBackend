@@ -4,7 +4,9 @@ import com.costasruben.ovellanegra.entities.SerieTicket;
 import com.costasruben.ovellanegra.entities.Ticket;
 import com.costasruben.ovellanegra.enums.RolEmpleado;
 import com.costasruben.ovellanegra.enums.TipoToken;
+import com.costasruben.ovellanegra.repository.RestauranteRepository;
 import com.costasruben.ovellanegra.repository.SerieTicketRepository;
+import com.costasruben.ovellanegra.tenant.TenantContext;
 import com.costasruben.ovellanegra.repository.TicketRepository;
 import com.costasruben.ovellanegra.security.Sesion;
 import org.junit.jupiter.api.AfterEach;
@@ -35,12 +37,14 @@ class NumeracionTicketServiceTest {
 
     @BeforeEach
     void setUp() {
-        numeracion = new NumeracionTicketService(serieRepository, ticketRepository);
+        TenantContext.set(1L);
+        numeracion = new NumeracionTicketService(serieRepository, ticketRepository, mock(RestauranteRepository.class));
     }
 
     @AfterEach
     void limpiar() {
         SecurityContextHolder.clearContext();
+        TenantContext.clear();
     }
 
     private void desdeTpv(String serie) {

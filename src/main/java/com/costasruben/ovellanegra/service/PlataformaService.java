@@ -1,5 +1,6 @@
 package com.costasruben.ovellanegra.service;
 
+import com.costasruben.ovellanegra.verifactu.Nif;
 import com.costasruben.ovellanegra.dto.*;
 import com.costasruben.ovellanegra.entities.Restaurante;
 import com.costasruben.ovellanegra.exception.RestauranteException;
@@ -90,8 +91,13 @@ public class PlataformaService {
             throw new RestauranteException("Ya existe un restaurante con el slug '" + req.slug() + "'.");
         if (restauranteRepository.existsByCodigoIgnoreCase(req.codigo()))
             throw new RestauranteException("Ya existe un restaurante con el código '" + req.codigo() + "'.");
-        Restaurante creado = restauranteRepository.save(new Restaurante(req.nombre(), req.slug(),
-                req.codigo().toUpperCase(), passwordEncoder.encode(req.pin()), req.inventarioHabilitado()));
+        Restaurante nuevo = new Restaurante(req.nombre(), req.slug(),
+                req.codigo().toUpperCase(), passwordEncoder.encode(req.pin()), req.inventarioHabilitado());
+        if (req.nif() != null && !req.nif().isBlank())
+            nuevo.cambiarDatosFiscales(nifValido(req.nif()),
+                    req.razonSocial() == null || req.razonSocial().isBlank() ? req.nombre() : req.razonSocial().trim(),
+                    req.domicilio() == null || req.domicilio().isBlank() ? null : req.domicilio().trim());
+        Restaurante creado = restauranteRepository.save(nuevo);
         zonaService.crearZonaPorDefecto(creado.getId());
         return RestauranteDto.of(creado);
     }
@@ -144,6 +150,18 @@ public class PlataformaService {
         Restaurante r = restaurante(id);
         r.setInventarioHabilitado(modulos.isInventario());
         return new ModulosConfigDto(r.isInventarioHabilitado());
+    }
+
+    @Transactional
+    public RestauranteDto cambiarDatosFiscales(Long id, DatosFiscalesRequest req) {
+        Restaurante r = restaurante(id);
+        r.cambiarDatosFiscales(nifValido(req.nif()), req.razonSocial().trim(), req.domicilio().trim());
+        return RestauranteDto.of(r);
+    }
+
+    private static String nifValido(String nif) {
+        if (!Nif.valido(nif)) throw new RestauranteException("El NIF «" + nif + "» no es válido.");
+        return Nif.normalizar(nif);
     }
 
     public DispositivoDto activarDispositivo(Long restauranteId, Long dispositivoId, boolean activo) {

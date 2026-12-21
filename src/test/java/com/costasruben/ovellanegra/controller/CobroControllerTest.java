@@ -33,6 +33,9 @@ class CobroControllerTest {
     private MockMvc mockMvc;
 
     @MockitoBean
+    private com.costasruben.ovellanegra.service.DevolucionService devolucionService;
+
+    @MockitoBean
     private CobroService cobroService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -219,5 +222,26 @@ class CobroControllerTest {
         linea.setSubtotal(new BigDecimal("4.50"));
         dto.setLineas(List.of(linea));
         return dto;
+    }
+
+    @Test
+    void devolucion_conMetodoValido_devuelve201ConLaRectificativa() throws Exception {
+        when(devolucionService.devolver(eq(5L), any())).thenReturn(new com.costasruben.ovellanegra.dto.FacturaDto(9L,
+                "TPV1R-000001", "R5", java.time.LocalDate.of(2026, 12, 21), 1, new BigDecimal("-10.00"),
+                new BigDecimal("10.00"), new BigDecimal("-11.00"), "EFECTIVO", "TPV1-000004", null, List.of(), List.of()));
+        mockMvc.perform(post("/api/cobro/tickets/5/devolucion").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"metodoPago\":\"EFECTIVO\",\"lineas\":[{\"lineaId\":3,\"cantidad\":1}]}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.numeroCompleto").value("TPV1R-000001"));
+    }
+
+    @Test
+    void devolucion_conMetodoOCantidadInvalidos_devuelve400() throws Exception {
+        mockMvc.perform(post("/api/cobro/tickets/5/devolucion").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"metodoPago\":\"VALES\"}")).andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/cobro/tickets/5/devolucion").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"metodoPago\":\"EFECTIVO\",\"lineas\":[{\"lineaId\":3,\"cantidad\":0}]}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(devolucionService);
     }
 }

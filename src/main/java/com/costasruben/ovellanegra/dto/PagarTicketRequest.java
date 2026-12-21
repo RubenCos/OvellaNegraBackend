@@ -42,8 +42,8 @@ public class PagarTicketRequest {
     private List<LineaPagoRequest> lineas;
 
     /**
-     * Solo para cobros hechos sin conexión: el número que el dispositivo ya usó
-     * en su serie. Si no viene, lo asigna el servidor.
+     * Número que el dispositivo propone en su serie (el TPV lo manda siempre, con o sin
+     * conexión). Si ya existe, 409. Si no viene, lo asigna el servidor.
      */
     @Min(1)
     private Long numeroTicket;

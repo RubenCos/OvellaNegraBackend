@@ -9,4 +9,5 @@ public record CrearRestauranteRequest(
         @NotBlank @Pattern(regexp = "[a-z0-9-]{3,60}", message = "solo minúsculas, números y guiones (3-60)") String slug,
         @NotBlank @Size(max = 60) String codigo,
         @NotBlank @Size(min = 4, max = 20) String pin,
-        boolean inventarioHabilitado) {}
+        boolean inventarioHabilitado,
+        String nif, @Size(max = 120) String razonSocial, @Size(max = 200) String domicilio) {}

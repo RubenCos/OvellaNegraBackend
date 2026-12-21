@@ -1,6 +1,7 @@
 package com.costasruben.ovellanegra.controller;
 
 import com.costasruben.ovellanegra.dto.CajaConfigDto;
+import com.costasruben.ovellanegra.dto.DatosFiscalesDto;
 import com.costasruben.ovellanegra.dto.ModulosConfigDto;
 import com.costasruben.ovellanegra.entities.Restaurante;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
@@ -8,6 +9,7 @@ import com.costasruben.ovellanegra.service.CajaService;
 import com.costasruben.ovellanegra.tenant.TenantContext;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -22,9 +24,20 @@ public class ConfigController {
     private final RestauranteRepository restauranteRepository;
     private final CajaService cajaService;
 
-    public ConfigController(RestauranteRepository restauranteRepository, CajaService cajaService) {
+    private final String urlQr;
+
+    public ConfigController(RestauranteRepository restauranteRepository, CajaService cajaService,
+                            @Value("${verifactu.url-qr}") String urlQr) {
         this.restauranteRepository = restauranteRepository;
         this.cajaService = cajaService;
+        this.urlQr = urlQr;
+    }
+
+    /** GET /api/config/fiscal — datos del emisor para imprimir la factura y su QR. */
+    @GetMapping("/fiscal")
+    public DatosFiscalesDto fiscal() {
+        Restaurante r = restauranteActual();
+        return new DatosFiscalesDto(r.getNif(), r.getRazonSocial(), r.getDomicilio(), urlQr);
     }
 
     /** GET /api/config/modules */

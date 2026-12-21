@@ -10,6 +10,7 @@ import com.costasruben.ovellanegra.service.ComandaService;
 import com.costasruben.ovellanegra.service.NumeracionTicketService;
 import com.costasruben.ovellanegra.service.TiempoRealPublisher;
 import com.costasruben.ovellanegra.security.Sesion;
+import com.costasruben.ovellanegra.verifactu.VerifactuService;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -38,6 +39,7 @@ public class CobroServiceImpl implements CobroService {
     private final ComandaService comandaService;
     private final NumeracionTicketService numeracion;
     private final TiempoRealPublisher tiempoReal;
+    private final VerifactuService verifactu;
 
     @Override
     @Transactional
@@ -133,7 +135,9 @@ public class CobroServiceImpl implements CobroService {
         if (liquidado) {
             ticket.setPagado(true);
             ticket.setPagadoHastaAhora(ticket.getTotalConIva());
+            ticket.setFechaExpedicion((pago.getFechaCliente() != null ? pago.getFechaCliente() : ahora).toLocalDate());
             numeracion.asignar(ticket, request.getNumeroTicket());
+            verifactu.registrar(ticket);
             cerrarComandasDeLaMesa(mesa);
         } else {
             ticket.setPagado(false);
@@ -336,6 +340,7 @@ public class CobroServiceImpl implements CobroService {
         dto.setMetodoPago(t.getMetodoPago());
         dto.setPagado(t.getPagado());
         dto.setNumeroCompleto(t.getNumeroCompleto());
+        dto.setFechaExpedicion(t.getFechaExpedicion());
         dto.setLineas(mapLineas(t, mesa));
         return dto;
     }

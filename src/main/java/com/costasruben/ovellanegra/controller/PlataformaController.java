@@ -1,6 +1,7 @@
 package com.costasruben.ovellanegra.controller;
 
 import com.costasruben.ovellanegra.dto.*;
+import com.costasruben.ovellanegra.verifactu.VerifactuService;
 import com.costasruben.ovellanegra.service.PlataformaService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -14,9 +15,11 @@ import java.util.List;
 public class PlataformaController {
 
     private final PlataformaService plataformaService;
+    private final VerifactuService verifactuService;
 
-    public PlataformaController(PlataformaService plataformaService) {
+    public PlataformaController(PlataformaService plataformaService, VerifactuService verifactuService) {
         this.plataformaService = plataformaService;
+        this.verifactuService = verifactuService;
     }
 
     @PostMapping("/login")
@@ -58,6 +61,16 @@ public class PlataformaController {
     @PatchMapping("/restaurantes/{id}/modulos")
     public ModulosConfigDto cambiarModulos(@PathVariable Long id, @RequestBody ModulosConfigDto modulos) {
         return plataformaService.cambiarModulos(id, modulos);
+    }
+
+    @PatchMapping("/restaurantes/{id}/fiscal")
+    public RestauranteDto cambiarDatosFiscales(@PathVariable Long id, @Valid @RequestBody DatosFiscalesRequest req) {
+        return plataformaService.cambiarDatosFiscales(id, req);
+    }
+
+    @GetMapping("/restaurantes/{id}/verifactu")
+    public VerifactuResumenDto verifactu(@PathVariable Long id) {
+        return verifactuService.resumen(id);
     }
 
     @PatchMapping("/restaurantes/{id}/dispositivos/{dispositivoId}")

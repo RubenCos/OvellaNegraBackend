@@ -6,8 +6,8 @@
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.0-brightgreen?logo=springboot)](#)
 [![MySQL](https://img.shields.io/badge/MySQL-8-4479A1?logo=mysql&logoColor=white)](#)
 [![WebSocket](https://img.shields.io/badge/WebSocket-STOMP%2FSockJS-blue)](#)
-[![Tests](https://img.shields.io/badge/tests-137-success)](#testing)
-[![Version](https://img.shields.io/badge/version-1.0.7-informational)](#)
+[![Tests](https://img.shields.io/badge/tests-362-success)](#testing)
+[![Version](https://img.shields.io/badge/version-1.0.8-informational)](#)
 
 ---
 
@@ -44,6 +44,8 @@ El repositorio contiene el **backend** (Spring Boot). El **frontend** —backoff
 - Informe X en vivo: totales por método, IVA por tipo (base y cuota), ventas por empleado, mesas aún abiertas y número del próximo Z.
 - Entradas y salidas de efectivo que no son cobros (proveedor, propinas, cambio), con concepto y quién las anotó; no se editan ni se borran.
 - Cierre Z numerado por restaurante e inmutable: guarda una instantánea del informe, así que un cobro posterior no lo cambia. Efectivo contado directo o por billetes y monedas; descuadre = contado − (fondo + efectivo cobrado + entradas − salidas).
+- **Facturas Verifactu**: cada ticket cobrado entero genera su registro de alta encadenado y se envía a la AEAT; la factura lleva el NIF del emisor y el QR de cotejo. Ver [Verifactu y devoluciones](#verifactu-y-devoluciones).
+- **Devoluciones**: el encargado devuelve una factura entera o por líneas; se emite una rectificativa R5 y el dinero sale de la caja.
 - Arqueo ciego opcional: quien cierra en el TPV cuenta sin ver cuánto debería haber. Con mesas abiertas, el cierre pide confirmación (`409` con la lista) y el Z deja constancia de quién lo forzó.
 
 **🍽️ Backoffice de administración**
@@ -155,6 +157,26 @@ El TPV puede seguir tomando comandas y cobrando sin internet y enviar su cola al
 - **Cobros atrasados**: el pago lleva `fechaHoraCliente`, la hora en que se cobró en el TPV. Solo se acepta desde un dispositivo y nunca en el futuro. El recibo y el registro de la caja enseñan esa hora con `sinConexion: true`, pero la caja cuenta el pago por la hora en que llegó: un cobro que se sube después de un Z entra en la caja abierta en vez de perderse.
 - **App Tauri**: el TPV instalable llama al backend desde `http://tauri.localhost`, que ya va en el valor por defecto de `cors.allowed-origins` (REST y WebSocket). El CORS lo aplica Spring Security antes de autenticar, así que también los 401 y 403 llevan sus cabeceras: si no, la app de otro origen no podría leerlos y un token caducado le parecería un fallo de red. Se exponen `Idempotent-Replay` y `Retry-After`.
 
+## Verifactu y devoluciones
+
+Sistema **VERI\*FACTU** (RD 1007/2023, Orden HAC/1177/2024): cada factura se registra y se envía a la AEAT.
+
+- **Datos fiscales**: sin NIF el restaurante cobra igual, pero sus facturas no generan registros. El TPV los lee de `GET /api/config/fiscal` junto con `urlQr`, el servicio de cotejo de la AEAT con el que monta el QR, también sin conexión.
+- **Registro de alta**: al cobrar un ticket entero se genera su `RegistroAlta` (F2, factura simplificada), con la huella SHA-256 del documento de la AEAT encadenada a la del registro anterior. Una sola cadena por restaurante, en el servidor. Un ticket cobrado sin conexión entra en la cadena al subir, con su día de expedición real (el del QR impreso). Numerar y encadenar bloquean la fila del restaurante, y el último eslabón se lee con bloqueo: dos cobros a la vez no bifurcan la cadena. Los registros nunca se borran.
+- **Envío**: cada 30 s se mandan los registros pendientes de cada restaurante (hasta 1000 por envío, respetando el `TiempoEsperaEnvio` de la respuesta) al servicio SOAP `RegFactuSistemaFacturacion`, con TLS mutuo y el certificado del SaaS, que presenta en nombre de cada restaurante por apoderamiento o colaboración social. Cada registro queda `ACEPTADO` (con el CSV), `ACEPTADO_CON_ERRORES` o `RECHAZADO` (con el código de la AEAT). Si la AEAT no responde o rechaza el envío entero, siguen `PENDIENTE` y se reintenta. Sin `verifactu.url` no se envía nada.
+- **Devoluciones**: `POST /api/cobro/tickets/{id}/devolucion {metodoPago, lineas?}` (encargado o admin) devuelve todo lo que quede o solo esas unidades. Emite una **rectificativa R5 por diferencias** con importes negativos, en una serie propia (`TPV1R-000001`), y un pago negativo que la caja resta. Devolver más de lo que queda da 400. Las facturas del día están en `GET /api/cobro/tickets?dia=` y cada una, con lo devuelto y sus rectificativas, en `GET /api/cobro/tickets/{id}`.
+
+Configuración (`env.properties`, nunca en el repositorio):
+
+| Propiedad | Para qué |
+|---|---|
+| `verifactu_url` | Servicio SOAP. Pruebas: `https://prewww1.aeat.es/wlpl/TIKE-CONT/ws/SistemaFacturacion/VerifactuSOAP` |
+| `verifactu_url_qr` | Cotejo del QR (por defecto el de pruebas, `https://prewww2.aeat.es/wlpl/TIKE-CONT/ValidarQR`) |
+| `verifactu_certificado_ruta` / `verifactu_certificado_contrasena` | Certificado cualificado del SaaS (PKCS12) |
+| `verifactu_productor_nif` / `verifactu_productor_nombre` | Productor del sistema informático, en cada registro |
+
+Pendiente: factura completa (F1) con datos del cliente, anulación y subsanación de registros, y la declaración responsable del productor. Al actualizar desde 1.0.7, `src/main/resources/db/migracion-1.0.8.sql` rellena los tickets que ya existían.
+
 ## OpenAPI
 
 El contrato del API está en `/v3/api-docs` y Swagger UI en `/swagger-ui/index.html` (públicos). El frontend genera sus tipos a partir de ahí.
@@ -172,6 +194,8 @@ El operador del SaaS entra con `POST /api/plataforma/login {usuario, password}` 
 | `POST /restaurantes/{id}/pin` | Genera un PIN nuevo de 6 cifras y lo devuelve una sola vez |
 | `PATCH /restaurantes/{id}/modulos {inventario}` | Módulos contratados (el restaurante solo puede consultarlos en `GET /api/config/modules`) |
 | `PATCH /restaurantes/{id}/dispositivos/{did}?activo=false` | Revocar o reactivar un dispositivo |
+| `PATCH /restaurantes/{id}/fiscal {nif, razonSocial, domicilio}` | Datos fiscales del emisor (NIF validado: DNI, NIE o CIF). También se pueden dar en el alta |
+| `GET /restaurantes/{id}/verifactu` | Registros pendientes, aceptados y rechazados por la AEAT, y los últimos con su error |
 
 **Suspender y revocar cortan al momento**, también los tokens ya emitidos: cada petición comprueba que el restaurante y el dispositivo del token siguen activos (caché de 30 s que se invalida al cambiarlos).
 - Restaurante suspendido → `403 {"codigo":"RESTAURANTE_SUSPENDIDO"}`, la carta pública responde 404 y el WebSocket rechaza conexiones, suscripciones y envíos.
@@ -202,7 +226,7 @@ El operador del SaaS entra con `POST /api/plataforma/login {usuario, password}` 
 
 ## Testing
 
-313 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, el arqueo ciego, la numeración de los Z por restaurante, la anulación de platos por rol, la cuenta a partes iguales, cuatro TPV sacando la cuenta a la vez (un solo ticket), el circuito de cocina (cursos, empezar, despachar, servir y marchar), la idempotencia y la numeración de tickets, el cobro sin conexión reenviado, el CORS en los 401 y 403, y `PlataformaIntegracionTest` que suspender o revocar corta los tokens ya emitidos. Cobertura deliberada de casos positivos y negativos.
+362 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, el arqueo ciego, la numeración de los Z por restaurante, la anulación de platos por rol, la cuenta a partes iguales, cuatro TPV sacando la cuenta a la vez (un solo ticket), el circuito de cocina (cursos, empezar, despachar, servir y marchar), la idempotencia y la numeración de tickets, el cobro sin conexión reenviado, el CORS en los 401 y 403, `PlataformaIntegracionTest` que suspender o revocar corta los tokens ya emitidos, y `VerifactuIntegracionTest` el cobro con su registro, las devoluciones parcial y total con sus rectificativas y la caja, y dos cobros a la vez formando una sola cadena. La huella se prueba con los ejemplos oficiales de la AEAT y el XML de los envíos se valida con sus XSD (`src/test/resources/verifactu`), también en `SimuladorAeat`, el servicio SOAP de pruebas con el que se prueba el envío. Cobertura deliberada de casos positivos y negativos.
 
 Requiere un MySQL local con la base `restaurante_db` y las credenciales en `env.properties`.
 

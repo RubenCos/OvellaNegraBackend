@@ -2,9 +2,11 @@ package com.costasruben.ovellanegra.service;
 
 import com.costasruben.ovellanegra.entities.SerieTicket;
 import com.costasruben.ovellanegra.entities.Ticket;
+import com.costasruben.ovellanegra.repository.RestauranteRepository;
 import com.costasruben.ovellanegra.repository.SerieTicketRepository;
 import com.costasruben.ovellanegra.repository.TicketRepository;
 import com.costasruben.ovellanegra.security.Sesion;
+import com.costasruben.ovellanegra.tenant.TenantContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -23,20 +25,35 @@ public class NumeracionTicketService {
 
     private final SerieTicketRepository serieRepository;
     private final TicketRepository ticketRepository;
+    private final RestauranteRepository restauranteRepository;
 
-    public NumeracionTicketService(SerieTicketRepository serieRepository, TicketRepository ticketRepository) {
+    public NumeracionTicketService(SerieTicketRepository serieRepository, TicketRepository ticketRepository,
+                                   RestauranteRepository restauranteRepository) {
         this.serieRepository = serieRepository;
         this.ticketRepository = ticketRepository;
+        this.restauranteRepository = restauranteRepository;
     }
 
     /**
      * Asigna serie y número al ticket. Con {@code numeroDispositivo} (cobro hecho sin
-     * conexión) se respeta el que usó el TPV si está libre; si no, toca el siguiente de la serie.
+     * conexión) se respeta el que usó el TPV, o 409 si ya existe; sin él, toca el siguiente de la serie.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void asignar(Ticket ticket, Long numeroDispositivo) {
         if (ticket.getNumero() != null) return;
-        String serie = Sesion.actual().map(Sesion::serie).orElse(SERIE_WEB);
+        asignarEnSerie(ticket, Sesion.actual().map(Sesion::serie).orElse(SERIE_WEB), numeroDispositivo);
+    }
+
+    /** Las rectificativas llevan serie propia: la de la factura original con una R (TPV1R-000003). */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void asignarRectificativa(Ticket rectificativa, String serieOriginal) {
+        asignarEnSerie(rectificativa, serieOriginal + "R", null);
+    }
+
+    private void asignarEnSerie(Ticket ticket, String serie, Long numeroDispositivo) {
+        // Un cobro a la vez por restaurante desde aquí hasta el commit: sin esto, los dos primeros cobros de
+        // una serie la crean a la vez (interbloqueo en MySQL), y la cadena Verifactu que viene después también lo pide.
+        restauranteRepository.bloquear(TenantContext.requerido());
         SerieTicket s = serieRepository.findBySerie(serie)
                 .orElseGet(() -> serieRepository.saveAndFlush(new SerieTicket(serie)));
         long numero;
