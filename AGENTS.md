@@ -51,9 +51,11 @@ Paquete base: `com.costasruben.ovellanegra`.
 ### Dinero y facturas
 - `BigDecimal` con 2 decimales y `HALF_UP`. Nunca `double`.
 - El precio de los platos va **sin IVA**; el IVA se suma en el ticket.
-- Una factura numerada no se borra ni se modifica. Para deshacerla se emite una rectificativa (`DevolucionService`), con importes negativos.
-- Los `RegistroFacturacion` no se borran, y su huella y su XML no se tocan: cada uno enlaza con el anterior y cambiar uno rompe la cadena.
-- El formato de la huella y del XML lo fija la AEAT. `VerifactuXmlTest` lo comprueba con sus ejemplos oficiales y sus XSD: si falla, lo que está mal es el código, no el test.
+- Una factura numerada no se borra ni se modifica. Una venta real se deshace con una rectificativa (`DevolucionService`), con importes negativos; la de algo que no existió, o con el cliente mal, se anula (`FacturaCompletaService`) y conserva su número.
+- Las líneas y los cobros están en la factura de la venta: en una F3 o en una completa corregida, `ticket.venta()`. Buscar `PagoLinea` por el id de la completa no encuentra nada.
+- Cada tipo de factura lleva su serie: `TPV1` simplificadas, `TPV1F` completas y `...R` sus rectificativas.
+- Los `RegistroFacturacion` no se borran, y su huella y su XML no se tocan: cada uno enlaza con el anterior y cambiar uno rompe la cadena. Lo que la AEAT rechaza se corrige con un registro nuevo (`VerifactuService.reenviar`).
+- El formato de la huella y del XML lo fija la AEAT. `VerifactuXmlTest` lo comprueba con sus ejemplos oficiales y sus XSD, y `SimuladorAeat` aplica sus reglas de alta, subsanación y anulación: si fallan, lo que está mal es el código, no el test.
 - Un cierre Z es inmutable: guarda una copia del informe.
 
 ### Sin conexión

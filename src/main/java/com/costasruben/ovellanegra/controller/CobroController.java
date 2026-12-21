@@ -1,12 +1,9 @@
 package com.costasruben.ovellanegra.controller;
 
-import com.costasruben.ovellanegra.dto.DevolucionRequest;
-import com.costasruben.ovellanegra.dto.FacturaDto;
-import com.costasruben.ovellanegra.dto.PagarTicketRequest;
-import com.costasruben.ovellanegra.dto.ReciboDto;
-import com.costasruben.ovellanegra.dto.TicketDto;
+import com.costasruben.ovellanegra.dto.*;
 import com.costasruben.ovellanegra.service.CobroService;
 import com.costasruben.ovellanegra.service.DevolucionService;
+import com.costasruben.ovellanegra.service.FacturaCompletaService;
 import com.costasruben.ovellanegra.verifactu.VerifactuService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +21,7 @@ public class CobroController {
 
     private final CobroService cobroService;
     private final DevolucionService devolucionService;
+    private final FacturaCompletaService facturaCompletaService;
 
     /** GET /api/cobro/tickets?dia=2026-12-21 — facturas emitidas ese día (hoy si no se indica). ADMIN o ENCARGADO. */
     @GetMapping("/tickets")
@@ -42,6 +40,32 @@ public class CobroController {
     @ResponseStatus(HttpStatus.CREATED)
     public FacturaDto devolver(@PathVariable Long id, @Valid @RequestBody DevolucionRequest req) {
         return devolucionService.devolver(id, req);
+    }
+
+    /** POST /api/cobro/tickets/{id}/completa — canjea una simplificada por una factura completa (F3). Quien cobra. */
+    @PostMapping("/tickets/{id}/completa")
+    @ResponseStatus(HttpStatus.CREATED)
+    public FacturaDto facturaCompleta(@PathVariable Long id, @Valid @RequestBody FacturaCompletaRequest req) {
+        return facturaCompletaService.emitir(id, req.cliente());
+    }
+
+    /** POST /api/cobro/tickets/{id}/cliente — anula una completa con los datos del cliente mal y emite otra. */
+    @PostMapping("/tickets/{id}/cliente")
+    @ResponseStatus(HttpStatus.CREATED)
+    public FacturaDto corregirCliente(@PathVariable Long id, @Valid @RequestBody FacturaCompletaRequest req) {
+        return facturaCompletaService.corregirCliente(id, req.cliente());
+    }
+
+    /** POST /api/cobro/tickets/{id}/anular — anula la factura de una operación que no existió. */
+    @PostMapping("/tickets/{id}/anular")
+    public FacturaDto anular(@PathVariable Long id, @Valid @RequestBody AnularFacturaRequest req) {
+        return facturaCompletaService.anular(id, req);
+    }
+
+    /** GET /api/cobro/clientes?nif=B12345674 — datos de la última factura de ese cliente; 404 si es nuevo. */
+    @GetMapping("/clientes")
+    public ClienteDto cliente(@RequestParam String nif) {
+        return facturaCompletaService.buscarCliente(nif);
     }
 
     /** POST /api/cobro/ticket/{mesaNumero} — genera ticket por número de mesa */

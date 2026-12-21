@@ -3,9 +3,12 @@ package com.costasruben.ovellanegra.verifactu;
 import com.costasruben.ovellanegra.entities.*;
 import com.costasruben.ovellanegra.enums.CategoriaPlato;
 import com.costasruben.ovellanegra.enums.EstadoRegistro;
+import com.costasruben.ovellanegra.enums.OperacionRegistro;
+import com.costasruben.ovellanegra.exception.RestauranteException;
 import com.costasruben.ovellanegra.repository.*;
 import com.costasruben.ovellanegra.security.JwtService;
 import com.costasruben.ovellanegra.tenant.TenantContext;
+import com.costasruben.ovellanegra.tenant.TenantRunner;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,13 +24,18 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.net.http.HttpClient;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -53,6 +61,8 @@ class VerifactuIntegracionTest {
     @Autowired private ZonaRepository zonaRepository;
     @Autowired private SerieTicketRepository serieTicketRepository;
     @Autowired private OperacionIdempotenteRepository operacionRepository;
+    @Autowired private TenantRunner tenantRunner;
+    @Autowired private VerifactuService verifactuService;
 
     private Restaurante r;
     private String admin, dispositivo, camarero, encargado;
@@ -116,6 +126,7 @@ class VerifactuIntegracionTest {
             lineaDevueltaRepository.deleteAll();
             pagoLineaRepository.deleteAll();
             ticketRepository.deleteAll(ticketRepository.findAll().stream().filter(t -> t.getTicketRectificado() != null).toList());
+            ticketRepository.deleteAll(ticketRepository.findAll().stream().filter(t -> t.getTicketOrigen() != null).toList());
             ticketRepository.deleteAll();
             comandaRepository.deleteAll();
             mesaRepository.deleteAll();
@@ -128,6 +139,25 @@ class VerifactuIntegracionTest {
             return null;
         });
         restauranteRepository.delete(r);
+    }
+
+    private static final String CLIENTE = cliente("NIF", "b-12345674", null);
+
+    private static String cliente(String tipoId, String identificacion, String pais) {
+        return "{\"tipoId\":\"" + tipoId + "\",\"identificacion\":\"" + identificacion + "\","
+                + (pais == null ? "" : "\"pais\":\"" + pais + "\",")
+                + "\"nombre\":\"Cliente SL\",\"domicilio\":\"Rúa do Cliente 5\"}";
+    }
+
+    private static String conCliente(String cliente) {
+        return "{\"cliente\":" + cliente + "}";
+    }
+
+    private void pedir(int numero, int raxos) throws Exception {
+        Long mesaId = enRestaurante(() -> mesaRepository.findByNumero(numero).orElseThrow().getId());
+        mockMvc.perform(json(post("/api/comandas"), camarero, "{\"mesaId\":" + mesaId + ",\"lineas\":[{\"platoId\":" + raxo
+                + ",\"cantidad\":" + raxos + "}]}")).andExpect(status().isCreated());
+        mockMvc.perform(json(post("/api/cobro/ticket/" + numero), camarero, null)).andExpect(status().isOk());
     }
 
     /** Dos raxos y un agua (22 € + 10 % = 24,20 €) cobrados de una vez. Devuelve el id de la factura. */
@@ -155,6 +185,14 @@ class VerifactuIntegracionTest {
         String anterior = null;
         for (RegistroFacturacion g : cadena) {
             assertThat(g.getHuellaAnterior()).isEqualTo(anterior);
+            if (g.getOperacion() == OperacionRegistro.ANULACION) {
+                assertThat(g.getHuella()).isEqualTo(VerifactuXml.sha256("IDEmisorFacturaAnulada=" + g.getNifEmisor()
+                        + "&NumSerieFacturaAnulada=" + g.getNumSerieFactura()
+                        + "&FechaExpedicionFacturaAnulada=" + VerifactuXml.fecha(g.getFechaExpedicion()) + "&Huella=" + anterior
+                        + "&FechaHoraHusoGenRegistro=" + g.getFechaHoraHusoGenRegistro()));
+                anterior = g.getHuella();
+                continue;
+            }
             assertThat(g.getHuella()).isEqualTo(VerifactuXml.sha256("IDEmisorFactura=" + g.getNifEmisor()
                     + "&NumSerieFactura=" + g.getNumSerieFactura()
                     + "&FechaExpedicionFactura=" + VerifactuXml.fecha(g.getFechaExpedicion())
@@ -256,6 +294,232 @@ class VerifactuIntegracionTest {
         List<RegistroFacturacion> cadena = cadena();
         assertThat(cadena).hasSize(2);
         assertCadenaIntegra(cadena);
+    }
+
+    /** Envía ahora lo pendiente de este restaurante al simulador (cada vez con un emisor nuevo: sin tiempo de espera). */
+    private void enviarA(SimuladorAeat aeat) {
+        new VerifactuEnvio(registroRepository, restauranteRepository, tenantRunner, aeat.url(), HttpClient.newHttpClient(),
+                Clock.systemUTC()).enviar(r.getId());
+    }
+
+    private BigDecimal totalCaja() throws Exception {
+        return new BigDecimal(leer(mockMvc.perform(json(get("/api/caja/hoy"), admin, null)).andReturn(), "$.totalGeneral"));
+    }
+
+    @Test
+    void completaAlCobrar_esF1EnSuSerie_yAlDevolverlaSaleUnaR1() throws Exception {
+        pedir(1, 2);
+        MvcResult pago = mockMvc.perform(json(post("/api/cobro/pagar"), camarero, "{\"mesaNumero\":1,\"metodoPago\":\"TARJETA\","
+                        + "\"importe\":22.00,\"numeroTicket\":7,\"cliente\":" + CLIENTE + "}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tipoFactura").value("F1"))
+                .andExpect(jsonPath("$.numeroCompleto").value("TPV1F-000001"))
+                .andExpect(jsonPath("$.cliente.identificacion").value("B12345674"))
+                .andReturn();
+        String completa = leer(pago, "$.id");
+
+        // La próxima simplificada no se salta números: la F lleva su propia cuenta.
+        cobrarMesa(2);
+        assertThat(cadena().getLast().getNumSerieFactura()).isEqualTo("TPV1-000001");
+
+        mockMvc.perform(json(post("/api/cobro/tickets/" + completa + "/devolucion"), encargado, "{\"metodoPago\":\"TARJETA\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.tipoFactura").value("R1"))
+                .andExpect(jsonPath("$.numeroCompleto").value("TPV1FR-000001"))
+                .andExpect(jsonPath("$.cliente.nombre").value("Cliente SL"))
+                .andExpect(jsonPath("$.totalConIva").value(-22.0));
+        mockMvc.perform(json(get("/api/cobro/clientes?nif=b12345674"), camarero, null))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.domicilio").value("Rúa do Cliente 5"));
+        mockMvc.perform(json(get("/api/cobro/clientes?nif=12345678Z"), camarero, null)).andExpect(status().isNotFound());
+
+        assertThat(cadena()).extracting(RegistroFacturacion::getTipoFactura).containsExactly("F1", "F2", "R1");
+        assertCadenaIntegra(cadena());
+        try (SimuladorAeat aeat = new SimuladorAeat()) {
+            enviarA(aeat);
+        }
+        assertThat(cadena()).allMatch(g -> g.getEstado() == EstadoRegistro.ACEPTADO);
+    }
+
+    @Test
+    void canje_correccionDelCliente_yAnulaciones_conLaCajaYLaCadenaCuadradas() throws Exception {
+        String simplificada = cobrarMesa(1);
+        // El camarero canjea; corregir y anular son del encargado.
+        String f3 = leer(mockMvc.perform(json(post("/api/cobro/tickets/" + simplificada + "/completa"), camarero, conCliente(CLIENTE)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.tipoFactura").value("F3"))
+                .andExpect(jsonPath("$.numeroCompleto").value("TPV1F-000001"))
+                .andExpect(jsonPath("$.sustituye").value("TPV1-000001"))
+                .andExpect(jsonPath("$.lineas.length()").value(2)).andReturn(), "$.id");
+        String anular = "{\"motivo\":\"Era una prueba\",\"metodoPago\":\"TARJETA\"}";
+        mockMvc.perform(json(post("/api/cobro/tickets/" + f3 + "/cliente"), camarero, conCliente(CLIENTE))).andExpect(status().isForbidden());
+        mockMvc.perform(json(post("/api/cobro/tickets/" + f3 + "/anular"), camarero, anular)).andExpect(status().isForbidden());
+        assertThat(totalCaja()).isEqualByComparingTo("24.20");
+
+        // Sobre la simplificada canjeada ya no se puede hacer nada.
+        String canjeada = "La factura TPV1-000001 se canjeó por la TPV1F-000001: abre esa.";
+        mockMvc.perform(json(post("/api/cobro/tickets/" + simplificada + "/devolucion"), encargado, "{\"metodoPago\":\"TARJETA\"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value(canjeada));
+        mockMvc.perform(json(post("/api/cobro/tickets/" + simplificada + "/anular"), encargado, anular))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value(canjeada));
+        mockMvc.perform(json(post("/api/cobro/tickets/" + simplificada + "/completa"), camarero, conCliente(CLIENTE)))
+                .andExpect(status().isBadRequest());
+
+        String corregida = leer(mockMvc.perform(json(post("/api/cobro/tickets/" + f3 + "/cliente"), encargado,
+                        conCliente(cliente("NIF_IVA", "PT 123 456 789", "pt"))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.numeroCompleto").value("TPV1F-000002"))
+                .andExpect(jsonPath("$.sustituye").value("TPV1-000001"))
+                .andExpect(jsonPath("$.cliente.identificacion").value("PT123456789")).andReturn(), "$.id");
+        mockMvc.perform(json(get("/api/cobro/tickets/" + f3), encargado, null))
+                .andExpect(jsonPath("$.fechaAnulacion").isNotEmpty()).andExpect(jsonPath("$.motivoAnulacion").value("Datos del cliente corregidos"));
+        assertThat(totalCaja()).isEqualByComparingTo("24.20");
+
+        // Anular el canje devuelve su valor a la simplificada; anular la simplificada saca el dinero de la caja.
+        mockMvc.perform(json(post("/api/cobro/tickets/" + corregida + "/anular"), encargado, anular)).andExpect(status().isOk());
+        mockMvc.perform(json(post("/api/cobro/tickets/" + corregida + "/anular"), encargado, anular)).andExpect(status().isBadRequest());
+        assertThat(totalCaja()).isEqualByComparingTo("24.20");
+        mockMvc.perform(json(post("/api/cobro/tickets/" + simplificada + "/anular"), encargado, anular)).andExpect(status().isOk());
+        assertThat(totalCaja()).isEqualByComparingTo("0");
+        mockMvc.perform(json(get("/api/caja/hoy"), admin, null)).andExpect(jsonPath("$.numPagos").value(1));
+
+        assertThat(cadena()).extracting(RegistroFacturacion::getNumSerieFactura, RegistroFacturacion::getOperacion).containsExactly(
+                org.assertj.core.groups.Tuple.tuple("TPV1-000001", OperacionRegistro.ALTA),
+                org.assertj.core.groups.Tuple.tuple("TPV1F-000001", OperacionRegistro.ALTA),
+                org.assertj.core.groups.Tuple.tuple("TPV1F-000001", OperacionRegistro.ANULACION),
+                org.assertj.core.groups.Tuple.tuple("TPV1F-000002", OperacionRegistro.ALTA),
+                org.assertj.core.groups.Tuple.tuple("TPV1F-000002", OperacionRegistro.ANULACION),
+                org.assertj.core.groups.Tuple.tuple("TPV1-000001", OperacionRegistro.ANULACION));
+        assertCadenaIntegra(cadena());
+        try (SimuladorAeat aeat = new SimuladorAeat()) {
+            enviarA(aeat);
+            assertThat(cadena()).allMatch(g -> g.getEstado() == EstadoRegistro.ACEPTADO);
+            assertThat(aeat.facturas).hasSize(3).containsValue("Anulada").doesNotContainValue("Correcta");
+        }
+    }
+
+    @Test
+    void registroRechazado_seCorrigeYSeReenvia_yElOriginalNoSeToca() throws Exception {
+        String simplificada = cobrarMesa(1);
+        mockMvc.perform(json(post("/api/cobro/tickets/" + simplificada + "/completa"), camarero, conCliente(CLIENTE))).andExpect(status().isCreated());
+        try (SimuladorAeat aeat = new SimuladorAeat()) {
+            Long pendiente = cadena().getLast().getId();
+            assertThatThrownBy(() -> verifactuService.reenviar(r.getId(), pendiente, false))
+                    .isInstanceOf(RestauranteException.class).hasMessageContaining("pendiente");
+
+            aeat.noCensados = Set.of("B12345674");
+            enviarA(aeat);
+            RegistroFacturacion rechazado = cadena().getLast();
+            assertThat(rechazado.getError()).startsWith("1193:");
+            assertThat(verifactuService.resumen(r.getId()).porCorregir()).singleElement()
+                    .satisfies(g -> assertThat(g.clienteNif()).isEqualTo("B12345674"));
+            Long aceptado = cadena().getFirst().getId();
+            assertThatThrownBy(() -> verifactuService.reenviar(r.getId(), aceptado, false)).hasMessageContaining("ya aceptó");
+
+            // Tal cual la vuelve a rechazar, y sigue sin existir para la AEAT: otra vez X.
+            verifactuService.reenviar(r.getId(), rechazado.getId(), false);
+            enviarA(aeat);
+            assertThat(cadena().getLast().getXml()).contains("<sum1:RechazoPrevio>X</sum1:RechazoPrevio>");
+            assertThat(cadena().getLast().getEstado()).isEqualTo(EstadoRegistro.RECHAZADO);
+            assertThatThrownBy(() -> verifactuService.reenviar(r.getId(), rechazado.getId(), true)).hasMessageContaining("posterior");
+
+            var resumen = verifactuService.reenviar(r.getId(), cadena().getLast().getId(), true);
+            assertThat(resumen.porCorregir()).isEmpty();
+            enviarA(aeat);
+            RegistroFacturacion corregido = cadena().getLast();
+            assertThat(corregido.getOperacion()).isEqualTo(OperacionRegistro.SUBSANACION);
+            assertThat(corregido.getXml()).contains("<sum1:IDType>07</sum1:IDType>").contains("<sum1:RechazoPrevio>X</sum1:RechazoPrevio>");
+            assertThat(corregido.getEstado()).isEqualTo(EstadoRegistro.ACEPTADO);
+            assertThat(cadena().get(1)).satisfies(g -> {
+                assertThat(g.getEstado()).isEqualTo(EstadoRegistro.RECHAZADO);
+                assertThat(g.getHuella()).isEqualTo(rechazado.getHuella());
+                assertThat(g.getXml()).isEqualTo(rechazado.getXml());
+            });
+        }
+        assertCadenaIntegra(cadena());
+    }
+
+    @Test
+    void anularUnaFacturaQueLaAeatRechazo_loDiceEnElRegistro() throws Exception {
+        String factura = cobrarMesa(1);
+        try (SimuladorAeat aeat = new SimuladorAeat()) {
+            aeat.incorrectos = Set.of("TPV1-000001");
+            enviarA(aeat);
+            aeat.incorrectos = Set.of();
+            mockMvc.perform(json(post("/api/cobro/tickets/" + factura + "/anular"), encargado,
+                    "{\"motivo\":\"Duplicada\",\"metodoPago\":\"TARJETA\"}")).andExpect(status().isOk());
+            enviarA(aeat);
+        }
+        assertThat(cadena().getLast().getXml()).contains("<sum1:SinRegistroPrevio>S</sum1:SinRegistroPrevio>");
+        assertThat(cadena().getLast().getEstado()).isEqualTo(EstadoRegistro.ACEPTADO);
+        assertThat(verifactuService.resumen(r.getId()).porCorregir()).isEmpty();
+    }
+
+    @Test
+    void dosCanjesALaVez_emitenUnaSolaCompleta() throws Exception {
+        String factura = cobrarMesa(1);
+        ExecutorService hilos = Executors.newFixedThreadPool(2);
+        CountDownLatch salida = new CountDownLatch(1);
+        List<Future<Integer>> canjes = new java.util.ArrayList<>();
+        for (int i = 0; i < 2; i++) canjes.add(hilos.submit(() -> {
+            salida.await();
+            return mockMvc.perform(json(post("/api/cobro/tickets/" + factura + "/completa"), camarero, conCliente(CLIENTE)))
+                    .andReturn().getResponse().getStatus();
+        }));
+        salida.countDown();
+        List<Integer> estados = new java.util.ArrayList<>();
+        for (Future<Integer> c : canjes) estados.add(c.get(30, TimeUnit.SECONDS));
+        hilos.shutdown();
+        assertThat(estados).containsExactlyInAnyOrder(201, 400);
+        assertThat(cadena()).hasSize(2);
+    }
+
+    @Test
+    void cuentaDeMasDe3000_necesitaCliente_salvoSiYaSeCobroSinConexion() throws Exception {
+        pedir(1, 280); // 3.080 € con IVA
+        String pago = "{\"mesaNumero\":1,\"metodoPago\":\"TARJETA\",\"importe\":3080.00";
+        mockMvc.perform(json(post("/api/cobro/pagar"), camarero, pago + "}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.containsString("3.000")));
+        assertThat(totalCaja()).isEqualByComparingTo("0");
+        mockMvc.perform(json(post("/api/cobro/pagar"), camarero, pago + ",\"cliente\":" + CLIENTE + "}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.numeroCompleto").value("TPV1F-000001"));
+
+        pedir(2, 280);
+        mockMvc.perform(json(post("/api/cobro/pagar"), camarero, pago.replace(":1,", ":2,") + ",\"numeroTicket\":1,\"fechaHoraCliente\":\""
+                        + java.time.LocalDateTime.now().minus(Duration.ofMinutes(5)).withNano(0) + "\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.numeroCompleto").value("TPV1-000001"));
+    }
+
+    @Test
+    void clienteMalPuesto_noSeEmiteNada() throws Exception {
+        String factura = cobrarMesa(1);
+        for (String mal : List.of(cliente("NIF", "B12345678", null), cliente("PASAPORTE", "X123", null), cliente("PASAPORTE", "X123", "ES"),
+                cliente("NIF_IVA", "123456789", "US"), cliente("DOCUMENTO", "X<1>", "FR")))
+            mockMvc.perform(json(post("/api/cobro/tickets/" + factura + "/completa"), camarero, conCliente(mal))).andExpect(status().isBadRequest());
+
+        // Los datos del cliente van en el último pago, no en uno parcial.
+        pedir(2, 2);
+        mockMvc.perform(json(post("/api/cobro/pagar"), camarero, "{\"mesaNumero\":2,\"metodoPago\":\"TARJETA\",\"importe\":5.00,\"cliente\":"
+                + CLIENTE + "}")).andExpect(status().isBadRequest());
+
+        // Con una devolución ya no se canjea ni se anula.
+        String linea = leer(mockMvc.perform(json(get("/api/cobro/tickets/" + factura), encargado, null)).andReturn(), "$.lineas[0].lineaId");
+        mockMvc.perform(json(post("/api/cobro/tickets/" + factura + "/devolucion"), encargado,
+                "{\"metodoPago\":\"EFECTIVO\",\"lineas\":[{\"lineaId\":" + linea + ",\"cantidad\":1}]}")).andExpect(status().isCreated());
+        mockMvc.perform(json(post("/api/cobro/tickets/" + factura + "/completa"), camarero, conCliente(CLIENTE))).andExpect(status().isBadRequest());
+        mockMvc.perform(json(post("/api/cobro/tickets/" + factura + "/anular"), encargado,
+                "{\"motivo\":\"x\",\"metodoPago\":\"EFECTIVO\"}")).andExpect(status().isBadRequest());
+        assertThat(cadena()).extracting(RegistroFacturacion::getTipoFactura).containsExactly("F2", "R5");
+    }
+
+    @Test
+    void sinNif_noHayFacturaCompleta() throws Exception {
+        Restaurante sinNif = restauranteRepository.findById(r.getId()).orElseThrow();
+        sinNif.cambiarDatosFiscales(null, null, null);
+        restauranteRepository.save(sinNif);
+        String factura = cobrarMesa(1);
+        mockMvc.perform(json(post("/api/cobro/tickets/" + factura + "/completa"), camarero, conCliente(CLIENTE)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.containsString("datos fiscales")));
     }
 
     @Test

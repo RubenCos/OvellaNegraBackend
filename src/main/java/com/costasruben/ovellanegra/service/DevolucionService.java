@@ -1,5 +1,6 @@
 package com.costasruben.ovellanegra.service;
 
+import com.costasruben.ovellanegra.dto.ClienteDto;
 import com.costasruben.ovellanegra.dto.DevolucionRequest;
 import com.costasruben.ovellanegra.dto.FacturaDto;
 import com.costasruben.ovellanegra.entities.*;
@@ -17,11 +18,12 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * Facturas emitidas y sus devoluciones. Una factura no se toca nunca: devolver, entero o por líneas,
- * emite una rectificativa R5 por diferencias (importes en negativo) con su registro Verifactu,
- * y un pago negativo que la caja resta.
+ * emite una rectificativa por diferencias (importes en negativo) con su registro Verifactu, y un pago
+ * negativo que la caja resta: R5 si la factura es simplificada y R1, a nombre del cliente, si es completa.
  */
 @Service
 public class DevolucionService {
@@ -48,8 +50,7 @@ public class DevolucionService {
 
     @Transactional(readOnly = true)
     public List<FacturaDto> delDia(LocalDate dia) {
-        return tickets.findByNumeroIsNotNullAndFechaExpedicionOrderByIdDesc(dia).stream()
-                .map(t -> resumen(t)).toList();
+        return resumenes(tickets.findByNumeroIsNotNullAndFechaExpedicionOrderByIdDesc(dia));
     }
 
     @Transactional(readOnly = true)
@@ -62,12 +63,13 @@ public class DevolucionService {
         // Una devolución a la vez por restaurante: dos no pueden devolver las mismas unidades.
         restaurantes.bloquear(TenantContext.requerido());
         Ticket original = factura(ticketId);
-        if (esRectificativa(original))
+        if (original.esRectificativa())
             throw new RestauranteException("Una rectificativa no se devuelve: devuelve la factura original.");
+        exigirEnVigor(original);
 
         Map<Long, LineaComanda> lineas = new HashMap<>();
         Map<Long, Integer> quedan = new LinkedHashMap<>();
-        for (PagoLinea pl : pagoLineas.findByPagoTicketId(original.getId())) {
+        for (PagoLinea pl : pagoLineas.findByPagoTicketId(original.venta().getId())) {
             lineas.put(pl.getLinea().getId(), pl.getLinea());
             quedan.merge(pl.getLinea().getId(), pl.getCantidad(), Integer::sum);
         }
@@ -106,8 +108,7 @@ public class DevolucionService {
                     .setScale(2, RoundingMode.HALF_UP);
         }
 
-        Sesion autor = Sesion.actual().orElse(null);
-        Ticket r5 = Ticket.builder()
+        Ticket rectificativa = Ticket.builder()
                 .mesa(original.getMesa())
                 .ivaPorc(original.getIvaPorc())
                 .subtotal(base)
@@ -115,44 +116,63 @@ public class DevolucionService {
                 .pagadoHastaAhora(total)
                 .metodoPago(req.metodoPago())
                 .pagado(true)
-                .tipoFactura("R5")
+                .tipoFactura(original.esCompleta() ? "R1" : "R5")
+                .cliente(original.getCliente())
                 .ticketRectificado(original)
                 .fechaExpedicion(LocalDate.now(VerifactuService.ZONA))
                 .build();
-        r5.getPagos().add(Pago.builder()
-                .ticket(r5)
-                .importe(total)
-                .metodoPago(req.metodoPago())
+        rectificativa.getPagos().add(pago(rectificativa, total, req.metodoPago()));
+        numeracion.asignarRectificativa(rectificativa, original.getSerie());
+        tickets.save(rectificativa);
+        pedidas.forEach((id, n) -> devueltas.save(new LineaDevuelta(rectificativa, lineas.get(id), n)));
+        verifactu.registrar(rectificativa);
+        return detalle(rectificativa);
+    }
+
+    /** Dinero que sale de la caja por esa factura, a nombre de quien hace la petición. */
+    static Pago pago(Ticket ticket, BigDecimal importe, String metodoPago) {
+        Sesion autor = Sesion.actual().orElse(null);
+        return Pago.builder()
+                .ticket(ticket)
+                .importe(importe)
+                .metodoPago(metodoPago)
                 .fecha(LocalDateTime.now())
                 .empleadoId(autor == null ? null : autor.empleadoId())
                 .empleadoNombre(autor == null ? null : autor.empleadoNombre())
                 .dispositivoSerie(autor == null ? null : autor.serie())
-                .build());
-        numeracion.asignarRectificativa(r5, original.getSerie());
-        tickets.save(r5);
-        pedidas.forEach((id, n) -> devueltas.save(new LineaDevuelta(r5, lineas.get(id), n)));
-        verifactu.registrar(r5);
-        return detalle(r5);
+                .build();
     }
 
-    private Ticket factura(Long id) {
+    /** Ni anulada ni canjeada por una completa: sobre esas ya no se puede hacer nada. */
+    void exigirEnVigor(Ticket t) {
+        if (t.getFechaAnulacion() != null)
+            throw new RestauranteException("La factura " + t.getNumeroCompleto() + " está anulada.");
+        String completa = sustitutas(List.of(t)).get(t.getId());
+        if (completa != null)
+            throw new RestauranteException("La factura " + t.getNumeroCompleto() + " se canjeó por la " + completa + ": abre esa.");
+    }
+
+    Ticket factura(Long id) {
         Ticket t = tickets.findById(id).orElseThrow(() -> new EntityNotFoundException("Factura no encontrada: " + id));
         if (t.getNumero() == null) throw new RestauranteException("El ticket " + id + " aún no está cobrado.");
         return t;
     }
 
-    private static boolean esRectificativa(Ticket t) {
-        return "R5".equals(t.getTipoFactura());
+    /** De cada factura canjeada, el número de la completa que vale en su lugar. */
+    private Map<Long, String> sustitutas(List<Ticket> ts) {
+        if (ts.isEmpty()) return Map.of();
+        return tickets.findByTicketOrigenIdInAndFechaAnulacionIsNull(ts.stream().map(Ticket::getId).toList()).stream()
+                .collect(Collectors.toMap(c -> c.getTicketOrigen().getId(), Ticket::getNumeroCompleto, (a, b) -> b));
     }
 
     private static BigDecimal suma(List<Ticket> ts, java.util.function.Function<Ticket, BigDecimal> campo) {
         return ts.stream().map(campo).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
-    private FacturaDto detalle(Ticket t) {
+    FacturaDto detalle(Ticket t) {
         List<FacturaDto.LineaFactura> lineas = new ArrayList<>();
         List<FacturaDto> rectificativas = List.of();
-        if (esRectificativa(t)) {
+        if (t.esRectificativa()) {
             for (LineaDevuelta d : devueltas.findByTicketRectificativoId(t.getId()))
                 lineas.add(linea(d.getLinea(), d.getCantidad(), 0));
         } else {
@@ -161,29 +181,32 @@ public class DevolucionService {
                 devuelto.merge(d.getLinea().getId(), d.getCantidad(), Integer::sum);
             Map<Long, LineaComanda> porId = new LinkedHashMap<>();
             Map<Long, Integer> cobradas = new HashMap<>();
-            for (PagoLinea pl : pagoLineas.findByPagoTicketId(t.getId())) {
+            for (PagoLinea pl : pagoLineas.findByPagoTicketId(t.venta().getId())) {
                 porId.put(pl.getLinea().getId(), pl.getLinea());
                 cobradas.merge(pl.getLinea().getId(), pl.getCantidad(), Integer::sum);
             }
             porId.forEach((id, l) -> lineas.add(linea(l, cobradas.get(id), devuelto.getOrDefault(id, 0))));
-            rectificativas = tickets.findByTicketRectificadoIdOrderByIdAsc(t.getId()).stream().map(this::resumen).toList();
+            rectificativas = resumenes(tickets.findByTicketRectificadoIdOrderByIdAsc(t.getId()));
         }
-        return dto(t, lineas, rectificativas);
+        return dto(t, sustitutas(List.of(t)).get(t.getId()), lineas, rectificativas);
     }
 
     private static FacturaDto.LineaFactura linea(LineaComanda l, int cantidad, int devueltas) {
         return new FacturaDto.LineaFactura(l.getId(), l.getPlato().getNombre(), l.getPrecioUnitario(), cantidad, devueltas);
     }
 
-    private FacturaDto resumen(Ticket t) {
-        return dto(t, null, null);
+    private List<FacturaDto> resumenes(List<Ticket> ts) {
+        Map<Long, String> sustitutas = sustitutas(ts);
+        return ts.stream().map(t -> dto(t, sustitutas.get(t.getId()), null, null)).toList();
     }
 
-    private static FacturaDto dto(Ticket t, List<FacturaDto.LineaFactura> lineas, List<FacturaDto> rectificativas) {
+    private static FacturaDto dto(Ticket t, String sustituidaPor, List<FacturaDto.LineaFactura> lineas, List<FacturaDto> rectificativas) {
         Ticket o = t.getTicketRectificado();
         return new FacturaDto(t.getId(), t.getNumeroCompleto(), t.getTipoFactura() == null ? "F2" : t.getTipoFactura(),
                 VerifactuService.fechaExpedicion(t), t.getMesa().getNumero(), t.getSubtotal(), t.getIvaPorc(),
                 t.getTotalConIva(), t.getMetodoPago(), o == null ? null : o.getNumeroCompleto(),
-                o == null ? null : VerifactuService.fechaExpedicion(o), lineas, rectificativas);
+                o == null ? null : VerifactuService.fechaExpedicion(o),
+                ClienteDto.of(t.getCliente()), "F3".equals(t.getTipoFactura()) ? t.venta().getNumeroCompleto() : null,
+                sustituidaPor, t.getFechaAnulacion(), t.getMotivoAnulacion(), lineas, rectificativas);
     }
 }

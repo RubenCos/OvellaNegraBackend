@@ -185,7 +185,7 @@ public class CajaServiceImpl implements CajaService {
         dto.setTotalBizum(totalBizum);
         dto.setTotalOtros(totalOtros);
         dto.setTotalGeneral(totalGeneral);
-        dto.setNumPagos(pagos.size());
+        dto.setNumPagos(cobros(pagos));
         dto.setMovimientos(movimientos.stream().map(this::toDto).toList());
         dto.setEntradas(entradas);
         dto.setSalidas(salidas);
@@ -216,11 +216,16 @@ public class CajaServiceImpl implements CajaService {
         }).toList();
     }
 
+    /** Cuántos cobros hay: el dinero que se devuelve va en negativo y no cuenta como uno. */
+    private static int cobros(List<Pago> pagos) {
+        return (int) pagos.stream().filter(p -> p.getImporte().signum() > 0).count();
+    }
+
     private List<VentasEmpleadoDto> ventasPorEmpleado(List<Pago> pagos) {
         Map<String, List<Pago>> porEmpleado = pagos.stream().collect(Collectors.groupingBy(
                 p -> p.getEmpleadoNombre() != null ? p.getEmpleadoNombre() : ADMINISTRACION, TreeMap::new, Collectors.toList()));
         return porEmpleado.entrySet().stream()
-                .map(e -> new VentasEmpleadoDto(e.getKey(), e.getValue().size(),
+                .map(e -> new VentasEmpleadoDto(e.getKey(), cobros(e.getValue()),
                         suma(e.getValue().stream().map(Pago::getImporte).toList())))
                 .toList();
     }

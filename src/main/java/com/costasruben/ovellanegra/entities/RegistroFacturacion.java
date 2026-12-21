@@ -1,6 +1,7 @@
 package com.costasruben.ovellanegra.entities;
 
 import com.costasruben.ovellanegra.enums.EstadoRegistro;
+import com.costasruben.ovellanegra.enums.OperacionRegistro;
 import jakarta.persistence.*;
 import org.hibernate.annotations.TenantId;
 
@@ -9,7 +10,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
- * Registro de alta Verifactu de una factura (F2 simplificada o R5 rectificativa).
+ * Registro Verifactu de una factura: su alta, la corrección de un alta (subsanación) o su anulación.
  * Forma una única cadena por restaurante: cada uno lleva la huella del anterior.
  * Se guarda tal cual se calculó: los campos de la huella y el XML no cambian nunca.
  */
@@ -28,6 +29,11 @@ public class RegistroFacturacion {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "ticket_id", updatable = false)
     private Ticket ticket;
+
+    /** Null en los registros anteriores a la 1.0.9: ALTA. */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20, updatable = false)
+    private OperacionRegistro operacion;
 
     @Column(nullable = false, length = 9, updatable = false)
     private String nifEmisor;
@@ -57,7 +63,7 @@ public class RegistroFacturacion {
     @Column(nullable = false, length = 64, updatable = false)
     private String huella;
 
-    /** Elemento RegistroAlta tal cual se envía (prefijo sum1, sin declarar el espacio de nombres). */
+    /** Elemento RegistroAlta o RegistroAnulacion tal cual se envía (prefijo sum1, sin declarar el espacio de nombres). */
     @Lob
     @Column(nullable = false, columnDefinition = "TEXT", updatable = false)
     private String xml;
@@ -80,10 +86,11 @@ public class RegistroFacturacion {
 
     protected RegistroFacturacion() {}
 
-    public RegistroFacturacion(Ticket ticket, String nifEmisor, String tipoFactura, String numSerieFactura,
+    public RegistroFacturacion(Ticket ticket, OperacionRegistro operacion, String nifEmisor, String tipoFactura, String numSerieFactura,
                                LocalDate fechaExpedicion, String fechaHoraHusoGenRegistro, BigDecimal cuotaTotal,
                                BigDecimal importeTotal, String huellaAnterior, String huella, String xml) {
         this.ticket = ticket;
+        this.operacion = operacion;
         this.nifEmisor = nifEmisor;
         this.tipoFactura = tipoFactura;
         this.numSerieFactura = numSerieFactura;
@@ -111,6 +118,7 @@ public class RegistroFacturacion {
 
     public Long getId() { return id; }
     public Ticket getTicket() { return ticket; }
+    public OperacionRegistro getOperacion() { return operacion == null ? OperacionRegistro.ALTA : operacion; }
     public String getNifEmisor() { return nifEmisor; }
     public String getTipoFactura() { return tipoFactura; }
     public String getNumSerieFactura() { return numSerieFactura; }

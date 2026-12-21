@@ -26,7 +26,7 @@ import java.util.List;
 
 /**
  * Formato Verifactu según los documentos de la AEAT: huella (especificaciones v0.1.2),
- * registro de alta, sobre SOAP del envío (SuministroLR.xsd) y respuesta (RespuestaSuministro.xsd).
+ * registros de alta y de anulación, sobre SOAP del envío (SuministroLR.xsd) y respuesta (RespuestaSuministro.xsd).
  */
 public final class VerifactuXml {
 
@@ -48,13 +48,38 @@ public final class VerifactuXml {
 
     public record Sistema(String nombreRazon, String nif, String version, String numeroInstalacion) {}
 
+    /** Cliente de una factura completa: con {@code tipoId} null, un NIF español; si no, su código en la AEAT y el país. */
+    public record Destinatario(String nombre, String tipoId, String pais, String identificacion) {}
+
     /**
-     * Datos de un registro de alta con un solo tipo de IVA. En una rectificativa R5 por
-     * diferencias los importes van en negativo y {@code rectificada} es la factura original.
+     * Lo que relaciona una factura con otras y con su cliente; null lo que no lleva.
+     * {@code fechaOperacion} solo cuando la venta fue otro día que la expedición.
      */
-    public record Alta(IdFactura factura, String razonEmisor, String tipoFactura, IdFactura rectificada,
-                       String descripcion, BigDecimal tipoIva, BigDecimal base, BigDecimal cuota,
+    public record Relacion(IdFactura rectificada, IdFactura sustituida, LocalDate fechaOperacion,
+                           Destinatario destinatario) {
+        public static final Relacion NINGUNA = new Relacion(null, null, null, null);
+    }
+
+    /**
+     * Alta que corrige otra de la misma factura. {@code rechazoPrevio}: X si la AEAT no tiene la factura,
+     * S si la tiene y rechazó la corrección anterior, null en los demás casos.
+     */
+    public record Subsanacion(String rechazoPrevio) {}
+
+    /**
+     * Datos de un registro de alta con un solo tipo de IVA. En una rectificativa por
+     * diferencias los importes van en negativo. {@code subsanacion} es null en el alta inicial.
+     */
+    public record Alta(IdFactura factura, String razonEmisor, Subsanacion subsanacion, String tipoFactura,
+                       Relacion relacion, String descripcion, BigDecimal tipoIva, BigDecimal base, BigDecimal cuota,
                        BigDecimal importeTotal, Anterior anterior, Sistema sistema, String fechaHoraHuso) {}
+
+    /**
+     * Anulación de una factura registrada. {@code sinRegistroPrevio}: la AEAT no llegó a tener su alta;
+     * {@code rechazoPrevio}: ya se intentó anular y la AEAT lo rechazó.
+     */
+    public record Anulacion(IdFactura factura, boolean sinRegistroPrevio, boolean rechazoPrevio, Anterior anterior,
+                            Sistema sistema, String fechaHoraHuso) {}
 
     public static String fecha(LocalDate fecha) {
         return FECHA.format(fecha);
@@ -80,6 +105,15 @@ public final class VerifactuXml {
                 + "&FechaHoraHusoGenRegistro=" + a.fechaHoraHuso());
     }
 
+    /** Huella de un registro de anulación: sus propios campos y su propio orden. */
+    public static String huella(Anulacion a) {
+        return sha256("IDEmisorFacturaAnulada=" + a.factura().nif().trim()
+                + "&NumSerieFacturaAnulada=" + a.factura().numSerie().trim()
+                + "&FechaExpedicionFacturaAnulada=" + fecha(a.factura().fecha())
+                + "&Huella=" + (a.anterior() == null ? "" : a.anterior().huella())
+                + "&FechaHoraHusoGenRegistro=" + a.fechaHoraHuso());
+    }
+
     static String sha256(String cadena) {
         try {
             byte[] hash = MessageDigest.getInstance("SHA-256").digest(cadena.getBytes(StandardCharsets.UTF_8));
@@ -94,24 +128,28 @@ public final class VerifactuXml {
         return escribir(w -> {
             abrir(w, "RegistroAlta");
             hoja(w, "IDVersion", "1.0");
-            abrir(w, "IDFactura");
-            hoja(w, "IDEmisorFactura", a.factura().nif());
-            hoja(w, "NumSerieFactura", a.factura().numSerie());
-            hoja(w, "FechaExpedicionFactura", fecha(a.factura().fecha()));
-            w.writeEndElement();
+            factura(w, "IDFactura", a.factura());
             hoja(w, "NombreRazonEmisor", a.razonEmisor());
+            if (a.subsanacion() != null) {
+                hoja(w, "Subsanacion", "S");
+                if (a.subsanacion().rechazoPrevio() != null) hoja(w, "RechazoPrevio", a.subsanacion().rechazoPrevio());
+            }
             hoja(w, "TipoFactura", a.tipoFactura());
-            if (a.rectificada() != null) {
+            Relacion rel = a.relacion();
+            if (rel.rectificada() != null) {
                 hoja(w, "TipoRectificativa", "I");
                 abrir(w, "FacturasRectificadas");
-                abrir(w, "IDFacturaRectificada");
-                hoja(w, "IDEmisorFactura", a.rectificada().nif());
-                hoja(w, "NumSerieFactura", a.rectificada().numSerie());
-                hoja(w, "FechaExpedicionFactura", fecha(a.rectificada().fecha()));
-                w.writeEndElement();
+                factura(w, "IDFacturaRectificada", rel.rectificada());
                 w.writeEndElement();
             }
+            if (rel.sustituida() != null) {
+                abrir(w, "FacturasSustituidas");
+                factura(w, "IDFacturaSustituida", rel.sustituida());
+                w.writeEndElement();
+            }
+            if (rel.fechaOperacion() != null) hoja(w, "FechaOperacion", fecha(rel.fechaOperacion()));
             hoja(w, "DescripcionOperacion", a.descripcion());
+            if (rel.destinatario() != null) destinatario(w, rel.destinatario());
             abrir(w, "Desglose");
             abrir(w, "DetalleDesglose");
             hoja(w, "Impuesto", "01");
@@ -124,38 +162,86 @@ public final class VerifactuXml {
             w.writeEndElement();
             hoja(w, "CuotaTotal", importe(a.cuota()));
             hoja(w, "ImporteTotal", importe(a.importeTotal()));
-            abrir(w, "Encadenamiento");
-            if (a.anterior() == null) {
-                hoja(w, "PrimerRegistro", "S");
-            } else {
-                abrir(w, "RegistroAnterior");
-                hoja(w, "IDEmisorFactura", a.anterior().factura().nif());
-                hoja(w, "NumSerieFactura", a.anterior().factura().numSerie());
-                hoja(w, "FechaExpedicionFactura", fecha(a.anterior().factura().fecha()));
-                hoja(w, "Huella", a.anterior().huella());
-                w.writeEndElement();
-            }
-            w.writeEndElement();
-            abrir(w, "SistemaInformatico");
-            hoja(w, "NombreRazon", a.sistema().nombreRazon());
-            hoja(w, "NIF", a.sistema().nif());
-            hoja(w, "NombreSistemaInformatico", "OvellaNegra TPV");
-            hoja(w, "IdSistemaInformatico", "ON");
-            hoja(w, "Version", a.sistema().version());
-            hoja(w, "NumeroInstalacion", a.sistema().numeroInstalacion());
-            hoja(w, "TipoUsoPosibleSoloVerifactu", "S");
-            hoja(w, "TipoUsoPosibleMultiOT", "S");
-            hoja(w, "IndicadorMultiplesOT", "N");
-            w.writeEndElement();
-            hoja(w, "FechaHoraHusoGenRegistro", a.fechaHoraHuso());
-            hoja(w, "TipoHuella", "01");
-            hoja(w, "Huella", huella);
+            eslabon(w, a.anterior(), a.sistema(), a.fechaHoraHuso(), huella);
             w.writeEndElement();
         });
     }
 
+    /** Elemento RegistroAnulacion, con el mismo formato que {@link #registroAlta}. */
+    public static String registroAnulacion(Anulacion a, String huella) {
+        return escribir(w -> {
+            abrir(w, "RegistroAnulacion");
+            hoja(w, "IDVersion", "1.0");
+            abrir(w, "IDFactura");
+            hoja(w, "IDEmisorFacturaAnulada", a.factura().nif());
+            hoja(w, "NumSerieFacturaAnulada", a.factura().numSerie());
+            hoja(w, "FechaExpedicionFacturaAnulada", fecha(a.factura().fecha()));
+            w.writeEndElement();
+            if (a.sinRegistroPrevio()) hoja(w, "SinRegistroPrevio", "S");
+            if (a.rechazoPrevio()) hoja(w, "RechazoPrevio", "S");
+            eslabon(w, a.anterior(), a.sistema(), a.fechaHoraHuso(), huella);
+            w.writeEndElement();
+        });
+    }
+
+    private static void factura(XMLStreamWriter w, String elemento, IdFactura f) throws XMLStreamException {
+        abrir(w, elemento);
+        hoja(w, "IDEmisorFactura", f.nif());
+        hoja(w, "NumSerieFactura", f.numSerie());
+        hoja(w, "FechaExpedicionFactura", fecha(f.fecha()));
+        w.writeEndElement();
+    }
+
+    private static void destinatario(XMLStreamWriter w, Destinatario d) throws XMLStreamException {
+        abrir(w, "Destinatarios");
+        abrir(w, "IDDestinatario");
+        hoja(w, "NombreRazon", d.nombre());
+        if (d.tipoId() == null) {
+            hoja(w, "NIF", d.identificacion());
+        } else {
+            abrir(w, "IDOtro");
+            if (d.pais() != null) hoja(w, "CodigoPais", d.pais());
+            hoja(w, "IDType", d.tipoId());
+            hoja(w, "ID", d.identificacion());
+            w.writeEndElement();
+        }
+        w.writeEndElement();
+        w.writeEndElement();
+    }
+
+    /** El final común de todo registro: a cuál se encadena, qué programa lo generó, cuándo y su huella. */
+    private static void eslabon(XMLStreamWriter w, Anterior anterior, Sistema sistema, String fechaHoraHuso,
+                                String huella) throws XMLStreamException {
+        abrir(w, "Encadenamiento");
+        if (anterior == null) {
+            hoja(w, "PrimerRegistro", "S");
+        } else {
+            abrir(w, "RegistroAnterior");
+            hoja(w, "IDEmisorFactura", anterior.factura().nif());
+            hoja(w, "NumSerieFactura", anterior.factura().numSerie());
+            hoja(w, "FechaExpedicionFactura", fecha(anterior.factura().fecha()));
+            hoja(w, "Huella", anterior.huella());
+            w.writeEndElement();
+        }
+        w.writeEndElement();
+        abrir(w, "SistemaInformatico");
+        hoja(w, "NombreRazon", sistema.nombreRazon());
+        hoja(w, "NIF", sistema.nif());
+        hoja(w, "NombreSistemaInformatico", "OvellaNegra TPV");
+        hoja(w, "IdSistemaInformatico", "ON");
+        hoja(w, "Version", sistema.version());
+        hoja(w, "NumeroInstalacion", sistema.numeroInstalacion());
+        hoja(w, "TipoUsoPosibleSoloVerifactu", "S");
+        hoja(w, "TipoUsoPosibleMultiOT", "S");
+        hoja(w, "IndicadorMultiplesOT", "N");
+        w.writeEndElement();
+        hoja(w, "FechaHoraHusoGenRegistro", fechaHoraHuso);
+        hoja(w, "TipoHuella", "01");
+        hoja(w, "Huella", huella);
+    }
+
     /** Sobre SOAP de RegFactuSistemaFacturacion con hasta 1000 registros de un mismo obligado. */
-    public static String sobre(String nifObligado, String razonObligado, List<String> registrosAlta) {
+    public static String sobre(String nifObligado, String razonObligado, List<String> registros) {
         String cabecera = escribir(w -> {
             w.writeStartElement("sum", "Cabecera", NS_LR);
             abrir(w, "ObligadoEmision");
@@ -168,12 +254,12 @@ public final class VerifactuXml {
                 .append("<soapenv:Envelope xmlns:soapenv=\"").append(NS_SOAP)
                 .append("\" xmlns:sum=\"").append(NS_LR).append("\" xmlns:sum1=\"").append(NS_SI).append("\">")
                 .append("<soapenv:Header/><soapenv:Body><sum:RegFactuSistemaFacturacion>").append(cabecera);
-        for (String r : registrosAlta) sb.append("<sum:RegistroFactura>").append(r).append("</sum:RegistroFactura>");
+        for (String r : registros) sb.append("<sum:RegistroFactura>").append(r).append("</sum:RegistroFactura>");
         return sb.append("</sum:RegFactuSistemaFacturacion></soapenv:Body></soapenv:Envelope>").toString();
     }
 
-    /** Resultado de un registro en la respuesta: Correcto, AceptadoConErrores o Incorrecto. */
-    public record Linea(String numSerie, String estado, String codigoError, String descripcionError,
+    /** Resultado de un registro en la respuesta: Correcto, AceptadoConErrores o Incorrecto. {@code operacion}: Alta o Anulacion. */
+    public record Linea(String numSerie, String operacion, String estado, String codigoError, String descripcionError,
                         String estadoDuplicado) {}
 
     /**
@@ -194,7 +280,7 @@ public final class VerifactuXml {
         for (int i = 0; i < nodos.getLength(); i++) {
             Element l = (Element) nodos.item(i);
             Element duplicado = primero(l, "RegistroDuplicado");
-            lineas.add(new Linea(texto(l, "NumSerieFactura"), texto(l, "EstadoRegistro"),
+            lineas.add(new Linea(texto(l, "NumSerieFactura"), texto(l, "TipoOperacion"), texto(l, "EstadoRegistro"),
                     texto(l, "CodigoErrorRegistro"), texto(l, "DescripcionErrorRegistro"),
                     duplicado == null ? null : texto(duplicado, "EstadoRegistroDuplicado")));
         }

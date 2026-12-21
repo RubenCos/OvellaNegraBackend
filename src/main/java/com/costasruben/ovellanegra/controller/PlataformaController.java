@@ -73,6 +73,13 @@ public class PlataformaController {
         return verifactuService.resumen(id);
     }
 
+    /** Corrige un registro rechazado o aceptado con errores: emite otro con los datos fiscales de ahora. */
+    @PostMapping("/restaurantes/{id}/verifactu/{registroId}/reenviar")
+    public VerifactuResumenDto reenviar(@PathVariable Long id, @PathVariable Long registroId,
+                                        @RequestBody ReenviarRegistroRequest req) {
+        return verifactuService.reenviar(id, registroId, req.noCensado());
+    }
+
     @PatchMapping("/restaurantes/{id}/dispositivos/{dispositivoId}")
     public DispositivoDto activarDispositivo(@PathVariable Long id, @PathVariable Long dispositivoId,
                                              @RequestParam boolean activo) {

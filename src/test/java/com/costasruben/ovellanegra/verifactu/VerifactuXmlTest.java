@@ -18,7 +18,7 @@ class VerifactuXmlTest {
     private static final LocalDate DIA = LocalDate.of(2024, 1, 1);
 
     private static Alta alta(String numSerie, String tipo, String cuota, String total, Anterior anterior, String fh) {
-        return new Alta(new IdFactura("89890001K", numSerie, DIA), "Emisor & Cía", tipo, null, "Restauración",
+        return new Alta(new IdFactura("89890001K", numSerie, DIA), "Emisor & Cía", null, tipo, Relacion.NINGUNA, "Restauración",
                 new BigDecimal("10"), new BigDecimal(total).subtract(new BigDecimal(cuota)), new BigDecimal(cuota),
                 new BigDecimal(total), anterior, SISTEMA, fh);
     }
@@ -57,8 +57,8 @@ class VerifactuXmlTest {
     void sobre_conAltaF2YRectificativaR5_cumpleElEsquemaOficial() throws Exception {
         Alta f2 = alta("TPV1-000001", "F2", "1.00", "11.00", null, "2026-12-21T19:20:30+01:00");
         String h1 = VerifactuXml.huella(f2);
-        Alta r5 = new Alta(new IdFactura("89890001K", "TPV1R-000001", DIA), "Emisor & Cía", "R5",
-                f2.factura(), "Devolución", new BigDecimal("10"), new BigDecimal("-5.00"), new BigDecimal("-0.50"),
+        Alta r5 = new Alta(new IdFactura("89890001K", "TPV1R-000001", DIA), "Emisor & Cía", null, "R5",
+                new Relacion(f2.factura(), null, null, null), "Devolución", new BigDecimal("10"), new BigDecimal("-5.00"), new BigDecimal("-0.50"),
                 new BigDecimal("-5.50"), new Anterior(f2.factura(), h1), SISTEMA, "2026-12-21T19:25:00+01:00");
         String sobre = VerifactuXml.sobre("89890001K", "Emisor & Cía",
                 List.of(VerifactuXml.registroAlta(f2, h1), VerifactuXml.registroAlta(r5, VerifactuXml.huella(r5))));
@@ -69,9 +69,63 @@ class VerifactuXmlTest {
                 .contains("<sum1:Huella>" + h1 + "</sum1:Huella>");
     }
 
+    // Ejemplo 6.3 del mismo documento: anulación encadenada.
+    @Test
+    void huella_anulacion_coincideConElEjemploOficial() {
+        Anulacion a = new Anulacion(new IdFactura("89890001K", "12345679/G34", DIA), false, false,
+                new Anterior(new IdFactura("89890001K", "12345679/G34", DIA),
+                        "F7B94CFD8924EDFF273501B01EE5153E4CE8F259766F88CF6ACB8935802A2B97"),
+                SISTEMA, "2024-01-01T19:20:40+01:00");
+        assertThat(VerifactuXml.huella(a)).isEqualTo("177547C0D57AC74748561D054A9CEC14B4C4EA23D1BEFD6F2E69E3A388F90C68");
+    }
+
+    private static final IdFactura SIMPLIFICADA = new IdFactura("89890001K", "TPV1-000001", DIA);
+
+    private static String completa(String tipo, Subsanacion subsanacion, Relacion relacion) {
+        String signo = tipo.startsWith("R") ? "-" : "";
+        Alta a = new Alta(new IdFactura("89890001K", "TPV1F-000001", DIA.plusDays(3)), "Emisor", subsanacion, tipo, relacion,
+                "Servicio de restauración", BigDecimal.TEN, new BigDecimal(signo + "10.00"), new BigDecimal(signo + "1.00"),
+                new BigDecimal(signo + "11.00"), null, SISTEMA, "2026-12-21T19:20:30+01:00");
+        return VerifactuXml.registroAlta(a, VerifactuXml.huella(a));
+    }
+
+    @Test
+    void completas_canje_devolucionYSubsanacion_cumplenElEsquemaOficial() throws Exception {
+        Destinatario espanol = new Destinatario("Cliente & Hijos SL", null, "ES", "B12345674");
+        Destinatario frances = new Destinatario("Client SARL", "02", null, "FR12345678901");
+        Destinatario pasaporte = new Destinatario("John Smith", "03", "US", "X1234567");
+        Destinatario noCensado = new Destinatario("Pepe", "07", "ES", "12345678Z");
+        List<String> registros = List.of(
+                completa("F1", null, new Relacion(null, null, null, espanol)),
+                completa("F3", null, new Relacion(null, SIMPLIFICADA, DIA, frances)),
+                completa("R1", null, new Relacion(SIMPLIFICADA, null, DIA, pasaporte)),
+                completa("F1", new Subsanacion("X"), new Relacion(null, null, null, noCensado)),
+                completa("F2", new Subsanacion(null), Relacion.NINGUNA));
+
+        EsquemaAeat.validarSobre(VerifactuXml.sobre("89890001K", "Emisor", registros));
+        assertThat(registros.get(0)).contains("<sum1:NombreRazon>Cliente &amp; Hijos SL</sum1:NombreRazon><sum1:NIF>B12345674</sum1:NIF>")
+                .doesNotContain("Subsanacion").doesNotContain("FechaOperacion");
+        assertThat(registros.get(1)).contains("<sum1:FacturasSustituidas><sum1:IDFacturaSustituida>")
+                .contains("<sum1:FechaOperacion>01-01-2024</sum1:FechaOperacion>")
+                .contains("<sum1:IDOtro><sum1:IDType>02</sum1:IDType><sum1:ID>FR12345678901</sum1:ID></sum1:IDOtro>");
+        assertThat(registros.get(2)).contains("<sum1:CodigoPais>US</sum1:CodigoPais><sum1:IDType>03</sum1:IDType>");
+        assertThat(registros.get(3)).contains("<sum1:Subsanacion>S</sum1:Subsanacion><sum1:RechazoPrevio>X</sum1:RechazoPrevio>");
+        assertThat(registros.get(4)).contains("<sum1:Subsanacion>S</sum1:Subsanacion><sum1:TipoFactura>");
+    }
+
+    @Test
+    void anulacion_cumpleElEsquemaOficial() throws Exception {
+        Anulacion a = new Anulacion(SIMPLIFICADA, true, true, null, SISTEMA, "2026-12-21T19:20:30+01:00");
+        String xml = VerifactuXml.registroAnulacion(a, VerifactuXml.huella(a));
+        EsquemaAeat.validarSobre(VerifactuXml.sobre("89890001K", "Emisor", List.of(xml)));
+        assertThat(xml).contains("<sum1:SinRegistroPrevio>S</sum1:SinRegistroPrevio><sum1:RechazoPrevio>S</sum1:RechazoPrevio>");
+        Anulacion normal = new Anulacion(SIMPLIFICADA, false, false, null, SISTEMA, "2026-12-21T19:20:30+01:00");
+        assertThat(VerifactuXml.registroAnulacion(normal, "X")).doesNotContain("SinRegistroPrevio").doesNotContain("RechazoPrevio");
+    }
+
     @Test
     void sobre_sinNifDelProductor_noCumpleElEsquema() {
-        Alta mal = new Alta(new IdFactura("89890001K", "A-1", DIA), "E", "F2", null, "R", BigDecimal.TEN,
+        Alta mal = new Alta(new IdFactura("89890001K", "A-1", DIA), "E", null, "F2", Relacion.NINGUNA, "R", BigDecimal.TEN,
                 BigDecimal.TEN, BigDecimal.ONE, new BigDecimal("11"), null, new Sistema("P", "", "1", "1"),
                 "2026-12-21T19:20:30+01:00");
         String sobre = VerifactuXml.sobre("89890001K", "E", List.of(VerifactuXml.registroAlta(mal, "X")));

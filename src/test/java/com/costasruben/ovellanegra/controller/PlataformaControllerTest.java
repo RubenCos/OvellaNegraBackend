@@ -165,8 +165,21 @@ class PlataformaControllerTest {
     }
 
     @Test
+    void reenviar_devuelveElResumen_yElMotivoSiNoSePuede() throws Exception {
+        when(verifactuService.reenviar(1L, 8L, true)).thenReturn(new VerifactuResumenDto(true, true, 1, 0, 0, 1, List.of(), List.of()));
+        mockMvc.perform(post("/api/plataforma/restaurantes/1/verifactu/8/reenviar").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"noCensado\":true}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.pendientes").value(1));
+        when(verifactuService.reenviar(1L, 9L, false))
+                .thenThrow(new com.costasruben.ovellanegra.exception.RestauranteException("Este registro aún está pendiente"));
+        mockMvc.perform(post("/api/plataforma/restaurantes/1/verifactu/9/reenviar").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"noCensado\":false}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("Este registro aún está pendiente"));
+    }
+
+    @Test
     void verifactu_devuelveElResumen() throws Exception {
-        when(verifactuService.resumen(1L)).thenReturn(new VerifactuResumenDto(true, false, 3, 10, 0, 1, List.of()));
+        when(verifactuService.resumen(1L)).thenReturn(new VerifactuResumenDto(true, false, 3, 10, 0, 1, List.of(), List.of()));
         mockMvc.perform(get("/api/plataforma/restaurantes/1/verifactu"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.pendientes").value(3))
                 .andExpect(jsonPath("$.rechazados").value(1));

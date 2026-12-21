@@ -3,6 +3,7 @@ package com.costasruben.ovellanegra.verifactu;
 import com.costasruben.ovellanegra.entities.RegistroFacturacion;
 import com.costasruben.ovellanegra.entities.Restaurante;
 import com.costasruben.ovellanegra.enums.EstadoRegistro;
+import com.costasruben.ovellanegra.enums.OperacionRegistro;
 import com.costasruben.ovellanegra.repository.RegistroFacturacionRepository;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
 import com.costasruben.ovellanegra.tenant.TenantRunner;
@@ -72,12 +73,12 @@ class VerifactuEnvioTest {
         RegistroFacturacion previo = pendientes.isEmpty() ? null : pendientes.getLast();
         Anterior anterior = previo == null ? null
                 : new Anterior(new IdFactura("12345678Z", previo.getNumSerieFactura(), previo.getFechaExpedicion()), previo.getHuella());
-        Alta a = new Alta(new IdFactura("12345678Z", numSerie, LocalDate.of(2026, 12, 21)), "Pepe Pérez", "F2", null,
+        Alta a = new Alta(new IdFactura("12345678Z", numSerie, LocalDate.of(2026, 12, 21)), "Pepe Pérez", null, "F2", Relacion.NINGUNA,
                 "Servicio de restauración", BigDecimal.TEN, new BigDecimal("10.00"), new BigDecimal("1.00"),
                 new BigDecimal("11.00"), anterior, new Sistema("Productor SL", valido ? "B12345674" : "", "1.0.8", "1"),
                 "2026-12-21T11:00:00+01:00");
         String huella = VerifactuXml.huella(a);
-        RegistroFacturacion g = new RegistroFacturacion(null, "12345678Z", "F2", numSerie, a.factura().fecha(),
+        RegistroFacturacion g = new RegistroFacturacion(null, OperacionRegistro.ALTA, "12345678Z", "F2", numSerie, a.factura().fecha(),
                 a.fechaHoraHuso(), a.cuota(), a.importeTotal(), anterior == null ? null : anterior.huella(), huella,
                 VerifactuXml.registroAlta(a, huella));
         ReflectionTestUtils.setField(g, "id", (long) pendientes.size() + 1);
@@ -106,6 +107,52 @@ class VerifactuEnvioTest {
         assertThat(aeat.recibidos).hasSize(2);
         assertThat(aeat.recibidos.get(1)).contains("TPV1-000003").doesNotContain("TPV1-000001");
         assertThat(c.getEstado()).isEqualTo(EstadoRegistro.ACEPTADO);
+    }
+
+    /** Anulación de una factura, encadenada al último registro. */
+    private RegistroFacturacion anulacion(String numSerie, boolean sinRegistroPrevio) {
+        RegistroFacturacion previo = pendientes.getLast();
+        Anulacion a = new Anulacion(new IdFactura("12345678Z", numSerie, LocalDate.of(2026, 12, 21)), sinRegistroPrevio, false,
+                new Anterior(new IdFactura("12345678Z", previo.getNumSerieFactura(), previo.getFechaExpedicion()), previo.getHuella()),
+                new Sistema("Productor SL", "B12345674", "1.0.9", "1"), "2026-12-21T11:05:00+01:00");
+        String huella = VerifactuXml.huella(a);
+        RegistroFacturacion g = new RegistroFacturacion(null, OperacionRegistro.ANULACION, "12345678Z", "F2", numSerie,
+                a.factura().fecha(), a.fechaHoraHuso(), BigDecimal.ONE, new BigDecimal("11.00"), previo.getHuella(), huella,
+                VerifactuXml.registroAnulacion(a, huella));
+        ReflectionTestUtils.setField(g, "id", (long) pendientes.size() + 1);
+        pendientes.add(g);
+        return g;
+    }
+
+    @Test
+    void altaYAnulacionDeLaMismaFacturaEnUnEnvio_cadaUnaConSuResultado() {
+        RegistroFacturacion alta = registro("TPV1-000001", true);
+        // Mal a propósito: dice que la AEAT no tiene la factura, y el alta va delante en el mismo envío.
+        RegistroFacturacion baja = anulacion("TPV1-000001", true);
+        envio.enviarPendientes();
+        assertThat(aeat.recibidos).hasSize(1);
+        assertThat(alta.getEstado()).isEqualTo(EstadoRegistro.ACEPTADO);
+        assertThat(baja.getEstado()).isEqualTo(EstadoRegistro.RECHAZADO);
+        assertThat(baja.getError()).startsWith("3000:");
+    }
+
+    @Test
+    void anulacionDeUnaFacturaQueLaAeatTiene_quedaAceptada() {
+        registro("TPV1-000001", true);
+        RegistroFacturacion baja = anulacion("TPV1-000001", false);
+        envio.enviarPendientes();
+        assertThat(baja.getEstado()).isEqualTo(EstadoRegistro.ACEPTADO);
+        assertThat(aeat.facturas).containsEntry("TPV1-000001", "Anulada");
+    }
+
+    @Test
+    void reenvioDeUnaAnulacionYaHecha_cuentaComoAceptada_peroNoSiLaFacturaSigueDeAlta() {
+        registro("TPV1-000001", true);
+        RegistroFacturacion baja = anulacion("TPV1-000001", false);
+        VerifactuEnvio.aplicar(baja, new Linea("TPV1-000001", "Anulacion", "Incorrecto", "3001", "Ya dado de baja", null), "C");
+        assertThat(baja.getEstado()).isEqualTo(EstadoRegistro.ACEPTADO);
+        VerifactuEnvio.aplicar(baja, new Linea("TPV1-000001", "Anulacion", "Incorrecto", "3000", "Duplicado", "Correcta"), "C");
+        assertThat(baja.getEstado()).isEqualTo(EstadoRegistro.RECHAZADO);
     }
 
     @Test
@@ -155,7 +202,7 @@ class VerifactuEnvioTest {
     @Test
     void reenvioDeUnRegistroQueLaAeatYaTenia_cuentaComoAceptado() {
         RegistroFacturacion g = registro("TPV1-000001", true);
-        VerifactuEnvio.aplicar(g, new Linea("TPV1-000001", "Incorrecto", "3000", "Registro duplicado", "Correcta"), "C");
+        VerifactuEnvio.aplicar(g, new Linea("TPV1-000001", "Alta", "Incorrecto", "3000", "Registro duplicado", "Correcta"), "C");
         assertThat(g.getEstado()).isEqualTo(EstadoRegistro.ACEPTADO);
     }
 }

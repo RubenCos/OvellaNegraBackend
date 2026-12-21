@@ -54,6 +54,13 @@ public class PagarTicketRequest {
      */
     private LocalDateTime fechaHoraCliente;
 
+    /**
+     * Datos del cliente para una factura completa en vez de la simplificada. Solo en el cobro que
+     * liquida la cuenta; la numera el servidor, así que {@code numeroTicket} no se usa.
+     */
+    @Valid
+    private ClienteDto cliente;
+
     public boolean isPagoTotal() {
         return Boolean.TRUE.equals(pagoTotal);
     }

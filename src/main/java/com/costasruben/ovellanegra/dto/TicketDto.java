@@ -20,7 +20,11 @@ public class TicketDto {
     private BigDecimal pendiente;
     private String metodoPago;
     private Boolean pagado;
-    /** Número de la factura simplificada (TPV1-000141); null hasta que se cobra entero. */
+    /** F2 simplificada o F1 completa. */
+    private String tipoFactura;
+    /** Destinatario, solo en una factura completa. */
+    private ClienteDto cliente;
+    /** Número de la factura (TPV1-000141, o TPV1F-000012 si es completa); null hasta que se cobra entero. */
     private String numeroCompleto;
     /** Día de expedición de la factura (el del QR); null hasta que se cobra entero. */
     private LocalDate fechaExpedicion;

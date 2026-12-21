@@ -7,6 +7,7 @@ import com.costasruben.ovellanegra.exception.RestauranteException;
 import com.costasruben.ovellanegra.repository.*;
 import com.costasruben.ovellanegra.service.CobroService;
 import com.costasruben.ovellanegra.service.ComandaService;
+import com.costasruben.ovellanegra.service.FacturaCompletaService;
 import com.costasruben.ovellanegra.service.NumeracionTicketService;
 import com.costasruben.ovellanegra.service.TiempoRealPublisher;
 import com.costasruben.ovellanegra.security.Sesion;
@@ -40,6 +41,7 @@ public class CobroServiceImpl implements CobroService {
     private final NumeracionTicketService numeracion;
     private final TiempoRealPublisher tiempoReal;
     private final VerifactuService verifactu;
+    private final FacturaCompletaService facturasCompletas;
 
     @Override
     @Transactional
@@ -136,10 +138,13 @@ public class CobroServiceImpl implements CobroService {
             ticket.setPagado(true);
             ticket.setPagadoHastaAhora(ticket.getTotalConIva());
             ticket.setFechaExpedicion((pago.getFechaCliente() != null ? pago.getFechaCliente() : ahora).toLocalDate());
-            numeracion.asignar(ticket, request.getNumeroTicket());
+            facturasCompletas.alCobrar(ticket, request.getCliente(), pago.getFechaCliente() != null);
+            numeracion.asignar(ticket, request.getNumeroTicket()); // la simplificada; una completa ya lleva número
             verifactu.registrar(ticket);
             cerrarComandasDeLaMesa(mesa);
         } else {
+            if (request.getCliente() != null)
+                throw new RestauranteException("Los datos del cliente van en el cobro que liquida la cuenta.");
             ticket.setPagado(false);
         }
 
@@ -339,6 +344,8 @@ public class CobroServiceImpl implements CobroService {
         dto.setPendiente(calcularPendiente(t));
         dto.setMetodoPago(t.getMetodoPago());
         dto.setPagado(t.getPagado());
+        dto.setTipoFactura(t.getTipoFactura());
+        dto.setCliente(ClienteDto.of(t.getCliente()));
         dto.setNumeroCompleto(t.getNumeroCompleto());
         dto.setFechaExpedicion(t.getFechaExpedicion());
         dto.setLineas(mapLineas(t, mesa));

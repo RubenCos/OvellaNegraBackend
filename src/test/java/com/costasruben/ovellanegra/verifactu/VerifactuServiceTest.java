@@ -3,6 +3,7 @@ package com.costasruben.ovellanegra.verifactu;
 import com.costasruben.ovellanegra.entities.RegistroFacturacion;
 import com.costasruben.ovellanegra.entities.Restaurante;
 import com.costasruben.ovellanegra.entities.Ticket;
+import com.costasruben.ovellanegra.enums.OperacionRegistro;
 import com.costasruben.ovellanegra.repository.RegistroFacturacionRepository;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
 import com.costasruben.ovellanegra.tenant.TenantContext;
@@ -71,7 +72,7 @@ class VerifactuServiceTest {
 
     @Test
     void siguienteRegistro_cuelgaDelUltimo() {
-        RegistroFacturacion previo = new RegistroFacturacion(null, "12345678Z", "F2", "TPV2-000009",
+        RegistroFacturacion previo = new RegistroFacturacion(null, OperacionRegistro.ALTA, "12345678Z", "F2", "TPV2-000009",
                 LocalDate.of(2026, 12, 20), "x", BigDecimal.ONE, BigDecimal.TEN, null, "A".repeat(64), "<x/>");
         when(registros.findFirstByOrderByIdDesc()).thenReturn(Optional.of(previo));
         servicio.registrar(ticket("TPV1-000002", "10.00", "11.00", LocalDate.of(2026, 12, 21)));
@@ -92,12 +93,14 @@ class VerifactuServiceTest {
         Ticket original = ticket("TPV1-000004", "20.00", "22.00", LocalDate.of(2026, 12, 18));
         Ticket r5 = ticket("TPV1R-000001", "-10.00", "-11.00", LocalDate.of(2026, 12, 21));
         r5.setTicketRectificado(original);
+        r5.setTipoFactura("R5");
         servicio.registrar(r5);
         RegistroFacturacion r = guardado();
         assertThat(r.getTipoFactura()).isEqualTo("R5");
         assertThat(r.getImporteTotal()).isEqualByComparingTo("-11.00");
         assertThat(r.getXml()).contains("<sum1:TipoRectificativa>I</sum1:TipoRectificativa>")
                 .contains("<sum1:NumSerieFactura>TPV1-000004</sum1:NumSerieFactura>")
+                .contains("<sum1:FechaOperacion>18-12-2026</sum1:FechaOperacion>")
                 .contains("<sum1:DescripcionOperacion>Devolución</sum1:DescripcionOperacion>");
     }
 

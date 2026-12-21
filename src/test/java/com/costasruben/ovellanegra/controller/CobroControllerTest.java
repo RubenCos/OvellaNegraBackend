@@ -36,6 +36,9 @@ class CobroControllerTest {
     private com.costasruben.ovellanegra.service.DevolucionService devolucionService;
 
     @MockitoBean
+    private com.costasruben.ovellanegra.service.FacturaCompletaService facturaCompletaService;
+
+    @MockitoBean
     private CobroService cobroService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -228,11 +231,35 @@ class CobroControllerTest {
     void devolucion_conMetodoValido_devuelve201ConLaRectificativa() throws Exception {
         when(devolucionService.devolver(eq(5L), any())).thenReturn(new com.costasruben.ovellanegra.dto.FacturaDto(9L,
                 "TPV1R-000001", "R5", java.time.LocalDate.of(2026, 12, 21), 1, new BigDecimal("-10.00"),
-                new BigDecimal("10.00"), new BigDecimal("-11.00"), "EFECTIVO", "TPV1-000004", null, List.of(), List.of()));
+                new BigDecimal("10.00"), new BigDecimal("-11.00"), "EFECTIVO", "TPV1-000004", null, null, null, null,
+                null, null, List.of(), List.of()));
         mockMvc.perform(post("/api/cobro/tickets/5/devolucion").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"metodoPago\":\"EFECTIVO\",\"lineas\":[{\"lineaId\":3,\"cantidad\":1}]}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.numeroCompleto").value("TPV1R-000001"));
+    }
+
+    private static final String CLIENTE = "{\"cliente\":{\"tipoId\":\"NIF\",\"identificacion\":\"B12345674\",\"nombre\":\"Cliente SL\",\"domicilio\":\"Rúa 1\"}}";
+
+    @Test
+    void facturaCompleta_yCorregirCliente_piden_todosLosDatos() throws Exception {
+        for (String accion : List.of("completa", "cliente")) {
+            mockMvc.perform(post("/api/cobro/tickets/5/" + accion).contentType(MediaType.APPLICATION_JSON).content(CLIENTE))
+                    .andExpect(status().isCreated());
+            for (String mal : List.of("{}", CLIENTE.replace("Rúa 1", " "), CLIENTE.replace("\"NIF\"", "\"DNI\"")))
+                mockMvc.perform(post("/api/cobro/tickets/5/" + accion).contentType(MediaType.APPLICATION_JSON).content(mal))
+                        .andExpect(status().isBadRequest());
+        }
+        verify(facturaCompletaService, times(1)).emitir(eq(5L), any());
+        verify(facturaCompletaService, times(1)).corregirCliente(eq(5L), any());
+    }
+
+    @Test
+    void anular_sinMotivo_devuelve400() throws Exception {
+        mockMvc.perform(post("/api/cobro/tickets/5/anular").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"motivo\":\"Prueba\",\"metodoPago\":\"EFECTIVO\"}")).andExpect(status().isOk());
+        mockMvc.perform(post("/api/cobro/tickets/5/anular").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"motivo\":\" \",\"metodoPago\":\"EFECTIVO\"}")).andExpect(status().isBadRequest());
     }
 
     @Test

@@ -41,7 +41,17 @@ public class NumeracionTicketService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void asignar(Ticket ticket, Long numeroDispositivo) {
         if (ticket.getNumero() != null) return;
-        asignarEnSerie(ticket, Sesion.actual().map(Sesion::serie).orElse(SERIE_WEB), numeroDispositivo);
+        asignarEnSerie(ticket, serieActual(), numeroDispositivo);
+    }
+
+    /** Las facturas completas llevan serie propia, la del dispositivo con una F (TPV1F-000012): la ley las separa de las simplificadas. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void asignarCompleta(Ticket completa, String serie) {
+        asignarEnSerie(completa, serie.endsWith("F") ? serie : serie + "F", null);
+    }
+
+    public static String serieActual() {
+        return Sesion.actual().map(Sesion::serie).orElse(SERIE_WEB);
     }
 
     /** Las rectificativas llevan serie propia: la de la factura original con una R (TPV1R-000003). */

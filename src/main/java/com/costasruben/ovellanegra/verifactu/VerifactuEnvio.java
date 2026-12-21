@@ -3,6 +3,7 @@ package com.costasruben.ovellanegra.verifactu;
 import com.costasruben.ovellanegra.entities.RegistroFacturacion;
 import com.costasruben.ovellanegra.entities.Restaurante;
 import com.costasruben.ovellanegra.enums.EstadoRegistro;
+import com.costasruben.ovellanegra.enums.OperacionRegistro;
 import com.costasruben.ovellanegra.repository.RegistroFacturacionRepository;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
 import com.costasruben.ovellanegra.tenant.TenantRunner;
@@ -47,6 +48,8 @@ public class VerifactuEnvio {
 
     private static final Logger log = LoggerFactory.getLogger(VerifactuEnvio.class);
     static final Duration ESPERA_POR_DEFECTO = Duration.ofSeconds(60);
+    /** «El registro de facturación ya ha sido dado de baja». */
+    private static final String YA_ANULADA = "3001";
     static final Duration ESPERA_TRAS_RECHAZO_DEL_ENVIO = Duration.ofMinutes(15);
 
     private final RegistroFacturacionRepository registros;
@@ -149,13 +152,22 @@ public class VerifactuEnvio {
         }
         proximoEnvio.put(restauranteId, ahora.plusSeconds(
                 respuesta.tiempoEsperaSegundos() == null ? ESPERA_POR_DEFECTO.toSeconds() : respuesta.tiempoEsperaSegundos()));
-        Map<String, Linea> porSerie = respuesta.lineas().stream()
-                .collect(Collectors.toMap(Linea::numSerie, Function.identity(), (a, b) -> b));
+        // Un envío puede llevar el alta y la anulación de la misma factura: el número solo no basta para emparejar.
+        Map<String, Linea> porRegistro = respuesta.lineas().stream()
+                .collect(Collectors.toMap(l -> clave(l.numSerie(), "Anulacion".equals(l.operacion())), Function.identity(), (a, b) -> b));
         tenantRunner.enTenant(restauranteId, () -> {
-            for (RegistroFacturacion g : registros.findAllById(lote.ids())) aplicar(g, porSerie.get(g.getNumSerieFactura()), respuesta.csv());
+            for (RegistroFacturacion g : registros.findAllById(lote.ids())) aplicar(g, porRegistro.get(clave(g.getNumSerieFactura(), esAnulacion(g))), respuesta.csv());
             return null;
         });
         log.info("Verifactu: restaurante {} envió {} registros ({})", restauranteId, lote.ids().size(), respuesta.estadoEnvio());
+    }
+
+    private static boolean esAnulacion(RegistroFacturacion g) {
+        return g.getOperacion() == OperacionRegistro.ANULACION;
+    }
+
+    private static String clave(String numSerie, boolean anulacion) {
+        return (anulacion ? "Anulacion " : "Alta ") + numSerie;
     }
 
     private static Respuesta leer(HttpResponse<String> res) {
@@ -174,7 +186,10 @@ public class VerifactuEnvio {
         String error = linea.codigoError() == null ? null : linea.codigoError() + ": " + linea.descripcionError();
         String estado = linea.estado();
         // Reenvío de algo que la AEAT ya tenía (p. ej. se perdió la respuesta): vale su estado original.
-        if ("Incorrecto".equals(estado) && linea.estadoDuplicado() != null)
+        if (esAnulacion(g)) {
+            if ("Incorrecto".equals(estado) && ("Anulada".equals(linea.estadoDuplicado()) || YA_ANULADA.equals(linea.codigoError())))
+                estado = "Correcto";
+        } else if ("Incorrecto".equals(estado) && linea.estadoDuplicado() != null)
             estado = switch (linea.estadoDuplicado()) {
                 case "Correcta" -> "Correcto";
                 case "AceptadaConErrores" -> "AceptadoConErrores";
