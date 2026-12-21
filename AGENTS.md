@@ -1,0 +1,114 @@
+# Guía para agentes · Backend OvellaNegra
+
+SaaS multi-restaurante: carta por QR, comandas, cocina y barra, cobro, caja y Verifactu. Este repo es la API (Spring Boot 4, Java 21, Maven, MySQL 8). El frontend (React + TypeScript) está en otro repo, `../ovellaNegraFrontend`, con su propio `AGENTS.md`.
+
+Aquí está lo que hay que saber para cambiar el código sin romperlo. Qué hace cada función y cada endpoint está en `README.md`.
+
+## Comandos
+
+Desde la raíz del repo. En PowerShell, `.\mvnw.cmd` en lugar de `./mvnw`.
+
+| Para | Comando |
+|---|---|
+| Arrancar en el 8080 | `./mvnw spring-boot:run` |
+| Todos los tests (varios minutos) | `./mvnw test` |
+| Una clase o un método | `./mvnw test -Dtest=CobroControllerTest` · `-Dtest='CobroControllerTest#nombre'` |
+| Empaquetar | `./mvnw -DskipTests package` |
+
+- Los tests `@SpringBootTest` usan el **MySQL local de verdad** (`restaurante_db`), con las credenciales de `env.properties`. Sin MySQL arrancado fallan.
+- El 8080 suele estar ocupado por el backend del usuario. Para probar, arranca otro: `java -jar target/restaurante-app-<versión>.jar --server.port=8081`.
+- Para solo los fallos, mira `target/surefire-reports/`; la consola saca mucho SQL.
+
+## Dónde está cada cosa
+
+Paquete base: `com.costasruben.ovellanegra`.
+
+| Paquete | Contenido |
+|---|---|
+| `controller` | REST. Sin lógica de negocio |
+| `service`, `service/impl` | Lógica y transacciones. Los servicios antiguos son interfaz + `impl`; los nuevos, una clase (`DevolucionService`, `PlataformaService`) |
+| `entities`, `repository`, `enums` | JPA |
+| `dto` | Entrada y salida de la API. Los nuevos son `record` |
+| `security` | JWT, permisos por ruta (`SecurityConfig`) y `Sesion`, quién hace la petición |
+| `tenant` | Aislamiento por restaurante e idempotencia de los POST |
+| `verifactu` | Registros de facturación, huella, XML y envío a la AEAT |
+| `exception` | `GlobalExceptionHandler`: todos los errores salen como `{"error": "..."}` |
+
+## Reglas que no se pueden romper
+
+### Aislamiento entre restaurantes
+- Toda entidad lleva `restaurante_id` con `@TenantId`; la única excepción es `Restaurante`. Hibernate filtra solo, así que no se filtra a mano.
+- Las consultas **nativas no se filtran**. Las que hay cuentan o buscan en todos los restaurantes a propósito, para la plataforma o las tareas programadas.
+- El restaurante sale de `TenantContext`, nunca del cuerpo ni de un parámetro. Las excepciones son `/api/public/{slug}` y `/api/plataforma/**`.
+- Sin petición HTTP (tareas `@Scheduled`) o para actuar sobre otro restaurante, usa `TenantRunner.enTenant(id, ...)`. `TenantContext.set` solo no basta si ya hay una sesión de Hibernate abierta.
+
+### Bloqueos
+- Lo que toca la cuenta de una mesa (pedir, sacar la cuenta, cobrar, anular) empieza con `mesaRepository.bloquear`. Lo que numera, encadena, devuelve o cierra caja usa `restauranteRepository.bloquear`.
+- Si hacen falta los dos, siempre en el mismo orden: **mesa y después restaurante**. Al revés hay interbloqueo.
+- MySQL trabaja en REPEATABLE READ: después de esperar un bloqueo, una lectura normal puede devolver datos viejos. Lo que dependa del último valor se lee también con `@Lock(PESSIMISTIC_WRITE)`, como `RegistroFacturacionRepository.findFirstByOrderByIdDesc`.
+- No hagas llamadas HTTP dentro de una transacción. `VerifactuEnvio.enviar` muestra cómo separarlas.
+
+### Dinero y facturas
+- `BigDecimal` con 2 decimales y `HALF_UP`. Nunca `double`.
+- El precio de los platos va **sin IVA**; el IVA se suma en el ticket.
+- Una factura numerada no se borra ni se modifica. Para deshacerla se emite una rectificativa (`DevolucionService`), con importes negativos.
+- Los `RegistroFacturacion` no se borran, y su huella y su XML no se tocan: cada uno enlaza con el anterior y cambiar uno rompe la cadena.
+- El formato de la huella y del XML lo fija la AEAT. `VerifactuXmlTest` lo comprueba con sus ejemplos oficiales y sus XSD: si falla, lo que está mal es el código, no el test.
+- Un cierre Z es inmutable: guarda una copia del informe.
+
+### Sin conexión
+- El TPV reenvía POST con la misma `Idempotency-Key` y puede mandar cobros con horas de retraso (`fechaHoraCliente`). Un POST nuevo tiene que funcionar bien en ese caso.
+- La caja cuenta un pago por la hora en que **llegó**; la factura lleva el día en que se **cobró**.
+
+### Tiempo real
+- Solo se publica con `TiempoRealPublisher`, que espera al commit. No uses `SimpMessagingTemplate` directamente.
+
+### Un solo proceso
+- El broker STOMP, `EstadoAccesoCache` y los tiempos de espera de `VerifactuEnvio` viven en memoria. Con dos instancias dejan de valer.
+
+## Cómo hacer lo habitual
+
+**Endpoint nuevo**
+1. DTO `record` con validación (`@NotBlank`, `@Valid`...).
+2. Lógica en un servicio.
+3. Permisos en `SecurityConfig`. Lo no declarado queda abierto a `ADMIN` y a cualquier `EMPLEADO`, incluido un camarero.
+4. Tests positivos y negativos: la capa REST con `@WebMvcTest`, y los permisos en un `@SpringBootTest`, porque los `@WebMvcTest` van con `addFilters = false` y no los comprueban.
+5. Petición en la colección de Postman «OvellaNegra SaaS API».
+6. Regenerar los tipos del frontend (en su `AGENTS.md`).
+
+**Errores**: `RestauranteException` → 400 con un mensaje que el usuario entienda (la pantalla lo enseña tal cual), `EntityNotFoundException` → 404, `ResponseStatusException` → el resto.
+
+**Cambio en la base de datos**: `ddl-auto=update` crea tablas y columnas al arrancar, pero no rellena las filas que ya existen. Eso va en `src/main/resources/db/migracion-<versión>.sql`, que se ejecuta a mano después del primer arranque y debe poder repetirse.
+
+**Versión nueva**: sube el PATCH en `pom.xml`; en `README.md`, actualiza la versión, el número de tests y lo que cambie.
+
+## Tropiezos conocidos
+
+- Dos `record` anidados con el mismo nombre se pisan en el OpenAPI y el frontend recibe tipos equivocados. El nombre simple tiene que ser único: por eso son `LineaFactura` y `LineaDevolucion`, y no `Linea` a secas.
+- Si un controlador recibe una dependencia nueva, su `@WebMvcTest` no arranca hasta añadirle el `@MockitoBean`.
+- Un componente con dos constructores necesita `@Autowired` en el que usa Spring.
+- Un `@SpringBootTest` que crea datos hace su propio restaurante con un código aleatorio y lo borra al acabar, primero lo que depende de otras tablas. Copia el patrón de `VerifactuIntegracionTest`.
+- Una entidad nueva hay que añadirla a la limpieza de los tests de integración que la generen; si no, falla el borrado por la clave foránea.
+
+## Secretos
+
+- `env.properties` tiene contraseñas y claves. No lo imprimas, no lo subas y no copies sus valores a tests, documentación o Postman. Si necesitas uno, lee solo esa clave sin mostrarla.
+- El certificado de la AEAT y su contraseña, igual. `verifactu_productor_*` son datos legales del usuario: los rellena él, no se inventan.
+
+## Forma de trabajar
+
+- Nombres, comentarios, mensajes y commits en **español**. Los comentarios explican el porqué.
+- Commit directo a `master`, **sin ramas ni pull requests**, y solo cuando el usuario lo pida. Mensajes como `feat: ... (1.0.8)`.
+- No toques los procesos del usuario (8080, 5173, 5174) ni borres datos que no hayas creado tú.
+- Las correcciones del usuario se apuntan en `tasks/lessons.md`. Léelo al empezar.
+
+## Diferencias con `claude.md`
+
+`claude.md` tiene las reglas del usuario y manda sobre esta guía. En estos puntos el proyecto no las sigue hoy; no migres nada por tu cuenta, pregunta antes:
+
+| `claude.md` | Proyecto |
+|---|---|
+| Paquete y `groupId` `pl.piomin.services` | `com.costasruben.ovellanegra` y `com.restaurante` |
+| Artefacto con el nombre de la carpeta | `restaurante-app` |
+| Sin Lombok | Lo usan muchas clases antiguas. El código nuevo no lo añade |
+| CircleCI y Docker Compose | No existen |
