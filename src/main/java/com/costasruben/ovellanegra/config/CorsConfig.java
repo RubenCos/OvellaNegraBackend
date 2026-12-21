@@ -3,8 +3,11 @@ package com.costasruben.ovellanegra.config;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.web.servlet.config.annotation.CorsRegistry;
-import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+import java.util.List;
 
 @Configuration
 public class CorsConfig {
@@ -16,18 +19,23 @@ public class CorsConfig {
     @Value("${cors.allowed-origins}")
     private String[] allowedOrigins;
 
+    /**
+     * Lo aplica Spring Security (SecurityConfig) antes que su propia autenticación: así también los
+     * 401 y 403 llevan las cabeceras CORS. Sin ellas el navegador no deja leerlos y, para un cliente de
+     * otro origen (la app Tauri), un token caducado parecería un fallo de red.
+     */
     @Bean
-    public WebMvcConfigurer corsConfigurer() {
-        return new WebMvcConfigurer() {
-            @Override
-            public void addCorsMappings(CorsRegistry registry) {
-                registry.addMapping("/api/**")
-                        .allowedOrigins(allowedOrigins)
-                        .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
-                        .allowedHeaders("*")
-                        .allowCredentials(true)
-                        .maxAge(3600); // cachea el preflight 1 hora
-            }
-        };
+    public CorsConfigurationSource corsConfigurationSource() {
+        CorsConfiguration config = new CorsConfiguration();
+        config.setAllowedOrigins(List.of(allowedOrigins));
+        config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        config.setAllowedHeaders(List.of("*"));
+        // El TPV lee si una respuesta es repetida por idempotencia y cuándo reintentar.
+        config.setExposedHeaders(List.of("Idempotent-Replay", "Retry-After"));
+        config.setAllowCredentials(true);
+        config.setMaxAge(3600L); // cachea el preflight 1 hora
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/api/**", config);
+        return source;
     }
 }

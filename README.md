@@ -7,7 +7,7 @@
 [![MySQL](https://img.shields.io/badge/MySQL-8-4479A1?logo=mysql&logoColor=white)](#)
 [![WebSocket](https://img.shields.io/badge/WebSocket-STOMP%2FSockJS-blue)](#)
 [![Tests](https://img.shields.io/badge/tests-137-success)](#testing)
-[![Version](https://img.shields.io/badge/version-1.0.1-informational)](#)
+[![Version](https://img.shields.io/badge/version-1.0.7-informational)](#)
 
 ---
 
@@ -151,7 +151,9 @@ El TPV puede seguir tomando comandas y cobrando sin internet y enviar su cola al
 
 - **Idempotencia**: cualquier `POST` con cabecera `Idempotency-Key` se procesa una sola vez. Un reintento con la misma clave recibe la respuesta guardada (con `Idempotent-Replay: true`); si aún se está procesando, `409`; si la clave se usó en otra ruta, `422`. Las respuestas de error no se guardan, para poder reintentar.
 - **Comandas atrasadas**: con `creadaSinConexion: true` (y `fechaHoraCliente`) la comanda no se recorta ni se rechaza por falta de raciones, porque la comida ya salió; las raciones quedan a 0 y se avisa. Desde la carta pública el flag se ignora.
-- **Numeración**: al cobrar un ticket entero recibe serie y número (`TPV1-000141`). Cada dispositivo tiene su serie, así que dos TPV sin conexión nunca repiten número. Un cobro hecho sin conexión manda en `numeroTicket` el número que usó; si ya existe, `409`.
+- **Numeración**: al cobrar un ticket entero recibe serie y número (`TPV1-000141`). Cada dispositivo tiene su serie, así que dos TPV sin conexión nunca repiten número. Un cobro hecho sin conexión manda en `numeroTicket` el número que usó; si ya existe, `409`. Para saber por dónde va, `POST /api/auth/empleado` devuelve `ultimoTicket`, el último número de la serie del dispositivo.
+- **Cobros atrasados**: el pago lleva `fechaHoraCliente`, la hora en que se cobró en el TPV. Solo se acepta desde un dispositivo y nunca en el futuro. El recibo y el registro de la caja enseñan esa hora con `sinConexion: true`, pero la caja cuenta el pago por la hora en que llegó: un cobro que se sube después de un Z entra en la caja abierta en vez de perderse.
+- **App Tauri**: el TPV instalable llama al backend desde `http://tauri.localhost`, que ya va en el valor por defecto de `cors.allowed-origins` (REST y WebSocket). El CORS lo aplica Spring Security antes de autenticar, así que también los 401 y 403 llevan sus cabeceras: si no, la app de otro origen no podría leerlos y un token caducado le parecería un fallo de red. Se exponen `Idempotent-Replay` y `Retry-After`.
 
 ## OpenAPI
 
@@ -200,7 +202,7 @@ El operador del SaaS entra con `POST /api/plataforma/login {usuario, password}` 
 
 ## Testing
 
-306 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, el arqueo ciego, la numeración de los Z por restaurante, la anulación de platos por rol, la cuenta a partes iguales, cuatro TPV sacando la cuenta a la vez (un solo ticket), el circuito de cocina (cursos, empezar, despachar, servir y marchar), la idempotencia y la numeración de tickets, y `PlataformaIntegracionTest` que suspender o revocar corta los tokens ya emitidos. Cobertura deliberada de casos positivos y negativos.
+313 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, el arqueo ciego, la numeración de los Z por restaurante, la anulación de platos por rol, la cuenta a partes iguales, cuatro TPV sacando la cuenta a la vez (un solo ticket), el circuito de cocina (cursos, empezar, despachar, servir y marchar), la idempotencia y la numeración de tickets, el cobro sin conexión reenviado, el CORS en los 401 y 403, y `PlataformaIntegracionTest` que suspender o revocar corta los tokens ya emitidos. Cobertura deliberada de casos positivos y negativos.
 
 Requiere un MySQL local con la base `restaurante_db` y las credenciales en `env.properties`.
 

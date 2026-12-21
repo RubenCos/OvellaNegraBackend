@@ -12,7 +12,10 @@ import java.time.LocalDateTime;
 @Data
 public class PagoLogDto {
     private Long id;
+    /** Cuándo se cobró: la hora del TPV si fue sin conexión. */
     private LocalDateTime fecha;
+    /** Se cobró en un TPV sin conexión y se subió después. */
+    private boolean sinConexion;
     private Integer mesaNumero;
     private Long ticketId;
     private String metodoPago;

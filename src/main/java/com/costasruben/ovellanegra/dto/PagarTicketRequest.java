@@ -10,6 +10,7 @@ import jakarta.validation.constraints.NotNull;
 import lombok.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Getter
@@ -46,6 +47,12 @@ public class PagarTicketRequest {
      */
     @Min(1)
     private Long numeroTicket;
+
+    /**
+     * Solo para cobros hechos sin conexión desde un dispositivo: cuándo se cobró. Se imprime
+     * en el recibo; la caja sigue contando el pago por la hora en que llegó.
+     */
+    private LocalDateTime fechaHoraCliente;
 
     public boolean isPagoTotal() {
         return Boolean.TRUE.equals(pagoTotal);

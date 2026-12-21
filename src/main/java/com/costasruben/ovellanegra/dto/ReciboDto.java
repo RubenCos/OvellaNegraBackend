@@ -17,7 +17,10 @@ public class ReciboDto {
     /** Número del ticket al que pertenece el pago, si ya está cobrado entero. */
     private String ticketNumero;
     private String empleadoNombre;
+    /** Cuándo se cobró: la hora del TPV si fue sin conexión. */
     private LocalDateTime fecha;
+    /** Se cobró en un TPV sin conexión y se subió después. */
+    private boolean sinConexion;
     private Integer mesaNumero;
     private String metodoPago;
     private BigDecimal importe;

@@ -7,6 +7,7 @@ import com.costasruben.ovellanegra.entities.Restaurante;
 import com.costasruben.ovellanegra.repository.DispositivoRepository;
 import com.costasruben.ovellanegra.repository.EmpleadoRepository;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
+import com.costasruben.ovellanegra.repository.SerieTicketRepository;
 import com.costasruben.ovellanegra.security.EstadoAccesoCache;
 import com.costasruben.ovellanegra.security.JwtService;
 import com.costasruben.ovellanegra.security.Sesion;
@@ -36,10 +37,12 @@ public class AccesoService {
     private final JwtService jwtService;
     private final TenantRunner tenantRunner;
     private final EstadoAccesoCache estadoAcceso;
+    private final SerieTicketRepository serieTicketRepository;
 
     public AccesoService(RestauranteRepository restauranteRepository, DispositivoRepository dispositivoRepository,
                          EmpleadoRepository empleadoRepository, PasswordEncoder passwordEncoder,
-                         JwtService jwtService, TenantRunner tenantRunner, EstadoAccesoCache estadoAcceso) {
+                         JwtService jwtService, TenantRunner tenantRunner, EstadoAccesoCache estadoAcceso,
+                         SerieTicketRepository serieTicketRepository) {
         this.restauranteRepository = restauranteRepository;
         this.dispositivoRepository = dispositivoRepository;
         this.empleadoRepository = empleadoRepository;
@@ -47,6 +50,7 @@ public class AccesoService {
         this.jwtService = jwtService;
         this.tenantRunner = tenantRunner;
         this.estadoAcceso = estadoAcceso;
+        this.serieTicketRepository = serieTicketRepository;
     }
 
     /** La petición llega sin tenant (son las credenciales del restaurante), así que el alta va en su propia sesión. */
@@ -101,7 +105,8 @@ public class AccesoService {
         e.setIntentosFallidos(0);
         e.setBloqueadoHasta(null);
         String token = jwtService.generarTokenEmpleado(dispositivo, d.getTipo(), e.getId(), e.getNombre(), e.getRol());
-        return new EmpleadoSesionDto(token, EmpleadoDto.of(e), dispositivo.serie());
+        long ultimo = dispositivo.serie() == null ? 0 : serieTicketRepository.ultimoDe(dispositivo.serie());
+        return new EmpleadoSesionDto(token, EmpleadoDto.of(e), dispositivo.serie(), ultimo);
     }
 
     // ── Gestión desde el backoffice ─────────────────────────────

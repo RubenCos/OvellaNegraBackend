@@ -122,12 +122,13 @@ class AuthControllerTest {
     @Test
     void entrarEmpleado_conPinBueno_devuelveToken() throws Exception {
         when(accesoService.entrarConPin(any(), any())).thenReturn(new EmpleadoSesionDto("tok-ana",
-                new EmpleadoDto(2L, "Ana", RolEmpleado.CAMARERO, "#7FD1AE", true), "TPV1"));
+                new EmpleadoDto(2L, "Ana", RolEmpleado.CAMARERO, "#7FD1AE", true), "TPV1", 41L));
 
         mockMvc.perform(post("/api/auth/empleado").contentType(MediaType.APPLICATION_JSON).content("{\"empleadoId\":2,\"pin\":\"1234\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.token").value("tok-ana"))
-                .andExpect(jsonPath("$.empleado.rol").value("CAMARERO"));
+                .andExpect(jsonPath("$.empleado.rol").value("CAMARERO"))
+                .andExpect(jsonPath("$.ultimoTicket").value(41));
     }
 
     @Test

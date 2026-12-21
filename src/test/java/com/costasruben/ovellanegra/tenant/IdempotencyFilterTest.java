@@ -82,7 +82,7 @@ class IdempotencyFilterTest {
     }
 
     @Test
-    void enCurso_devuelve409() throws Exception {
+    void enCurso_devuelve409ConRetryAfter() throws Exception {
         when(store.buscar("k1")).thenReturn(Optional.of(guardada(null, null, "/api/comandas")));
         MockHttpServletResponse res = new MockHttpServletResponse();
 
@@ -90,6 +90,7 @@ class IdempotencyFilterTest {
 
         assertThat(llamadas).hasValue(0);
         assertThat(res.getStatus()).isEqualTo(409);
+        assertThat(res.getHeader("Retry-After")).isEqualTo("1");
     }
 
     @Test

@@ -10,6 +10,7 @@ import com.costasruben.ovellanegra.enums.TipoToken;
 import com.costasruben.ovellanegra.repository.DispositivoRepository;
 import com.costasruben.ovellanegra.repository.EmpleadoRepository;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
+import com.costasruben.ovellanegra.repository.SerieTicketRepository;
 import com.costasruben.ovellanegra.security.EstadoAccesoCache;
 import com.costasruben.ovellanegra.security.JwtService;
 import com.costasruben.ovellanegra.security.Sesion;
@@ -43,6 +44,7 @@ class AccesoServiceTest {
     @Mock private JwtService jwtService;
     @Mock private TenantRunner tenantRunner;
     @Mock private EstadoAccesoCache estadoAcceso;
+    @Mock private SerieTicketRepository serieTicketRepository;
 
     private AccesoService servicio;
     private final Sesion tpv = new Sesion("TPV1", 1L, TipoToken.DISPOSITIVO, 5L, "TPV1", null, null, null);
@@ -50,7 +52,7 @@ class AccesoServiceTest {
     @BeforeEach
     void setUp() {
         servicio = new AccesoService(restauranteRepository, dispositivoRepository, empleadoRepository,
-                passwordEncoder, jwtService, tenantRunner, estadoAcceso);
+                passwordEncoder, jwtService, tenantRunner, estadoAcceso, serieTicketRepository);
     }
 
     private Restaurante ovella() {
@@ -113,12 +115,28 @@ class AccesoServiceTest {
         when(empleadoRepository.findById(2L)).thenReturn(Optional.of(ana));
         when(passwordEncoder.matches("1234", "hash-e")).thenReturn(true);
         when(jwtService.generarTokenEmpleado(tpv, TipoDispositivo.TPV, 2L, "Ana", RolEmpleado.CAMARERO)).thenReturn("tok-ana");
+        when(serieTicketRepository.ultimoDe("TPV1")).thenReturn(123L);
 
         EmpleadoSesionDto r = servicio.entrarConPin(tpv, new LoginEmpleadoRequest(2L, "1234"));
 
         assertThat(r.token()).isEqualTo("tok-ana");
         assertThat(r.serie()).isEqualTo("TPV1");
+        assertThat(r.ultimoTicket()).isEqualTo(123L);
         assertThat(ana.getIntentosFallidos()).isZero();
+    }
+
+    @Test
+    void entrarConPin_dispositivoSinSerie_ultimoTicketCero() {
+        Sesion sinSerie = new Sesion("TPV1", 1L, TipoToken.DISPOSITIVO, 5L, null, null, null, null);
+        dispositivoActivo(true);
+        when(empleadoRepository.findById(2L)).thenReturn(Optional.of(ana()));
+        when(passwordEncoder.matches("1234", "hash-e")).thenReturn(true);
+        when(jwtService.generarTokenEmpleado(sinSerie, TipoDispositivo.TPV, 2L, "Ana", RolEmpleado.CAMARERO)).thenReturn("tok-ana");
+
+        EmpleadoSesionDto r = servicio.entrarConPin(sinSerie, new LoginEmpleadoRequest(2L, "1234"));
+
+        assertThat(r.ultimoTicket()).isZero();
+        verifyNoInteractions(serieTicketRepository);
     }
 
     @Test

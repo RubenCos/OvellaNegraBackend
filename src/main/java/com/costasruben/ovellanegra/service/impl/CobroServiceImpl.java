@@ -102,11 +102,13 @@ public class CobroServiceImpl implements CobroService {
         BigDecimal importe = request.getImporte().min(pendiente).setScale(2, RoundingMode.HALF_UP);
 
         Sesion autor = Sesion.actual().orElse(null);
+        LocalDateTime ahora = LocalDateTime.now();
         Pago pago = Pago.builder()
                 .ticket(ticket)
                 .importe(importe)
                 .metodoPago(request.getMetodoPago())
-                .fecha(LocalDateTime.now())
+                .fecha(ahora)
+                .fechaCliente(fechaCobroSinConexion(request, autor, ahora))
                 .empleadoId(autor == null ? null : autor.empleadoId())
                 .empleadoNombre(autor == null ? null : autor.empleadoNombre())
                 .dispositivoSerie(autor == null ? null : autor.serie())
@@ -158,7 +160,8 @@ public class CobroServiceImpl implements CobroService {
         dto.setNumero(pago.getId());
         dto.setTicketNumero(pago.getTicket().getNumeroCompleto());
         dto.setEmpleadoNombre(pago.getEmpleadoNombre());
-        dto.setFecha(pago.getFecha());
+        dto.setFecha(pago.getFechaCliente() != null ? pago.getFechaCliente() : pago.getFecha());
+        dto.setSinConexion(pago.getFechaCliente() != null);
         dto.setMesaNumero(mesa.getNumero());
         dto.setMetodoPago(pago.getMetodoPago());
         dto.setImporte(pago.getImporte());
@@ -171,6 +174,16 @@ public class CobroServiceImpl implements CobroService {
             return l;
         }).toList());
         return dto;
+    }
+
+    /**
+     * Hora real de un cobro hecho sin conexión: solo la de un dispositivo (la web no cobra
+     * sin conexión) y nunca en el futuro (un reloj adelantado no puede fechar cobros por venir).
+     */
+    static LocalDateTime fechaCobroSinConexion(PagarTicketRequest request, Sesion autor, LocalDateTime ahora) {
+        LocalDateTime cliente = request.getFechaHoraCliente();
+        if (cliente == null || autor == null || autor.serie() == null || cliente.isAfter(ahora)) return null;
+        return cliente;
     }
 
     /**

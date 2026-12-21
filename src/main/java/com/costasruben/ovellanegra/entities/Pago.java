@@ -35,8 +35,15 @@ public class Pago {
     @Column(length = 20)
     private String metodoPago;
 
+    /**
+     * Cuándo llegó al servidor. Es la que cuenta para la caja: un cobro hecho sin conexión
+     * que se sube después de un Z entra en la caja abierta en vez de perderse.
+     */
     @Column(nullable = false)
     private LocalDateTime fecha;
+
+    /** Cuándo se cobró de verdad, si fue en un TPV sin conexión (null si se cobró en línea). */
+    private LocalDateTime fechaCliente;
 
     /** Quién cobró y desde qué dispositivo (null si fue desde el backoffice o antes de existir empleados). */
     private Long empleadoId;

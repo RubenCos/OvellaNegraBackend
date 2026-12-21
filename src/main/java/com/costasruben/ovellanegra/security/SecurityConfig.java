@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -36,10 +37,11 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
                 .csrf(csrf -> csrf.disable())
+                // CORS con CorsConfig, delante de todo: también en los 401/403 de Security.
+                .cors(Customizer.withDefaults())
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        // El preflight de CORS no lleva token; sin esto, Security lo
-                        // bloquearía con 401 antes de que CorsConfig llegue a responder.
+                        // El preflight de CORS no lleva token (el filtro CORS ya lo responde antes).
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         // La página de error interna: si exigiera rol, un 403 acabaría
                         // como 401 al reenviarse aquí (en ese reenvío ya no hay JWT).

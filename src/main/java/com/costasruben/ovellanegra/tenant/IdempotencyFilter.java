@@ -20,7 +20,7 @@ import java.util.Optional;
  *   <li>Clave nueva: se reserva, se procesa y, si sale 2xx, se guarda la respuesta.
  *       Si no, se libera para poder reintentar.</li>
  *   <li>Clave ya completada: se devuelve la respuesta guardada con {@value #REPETIDA}: true.</li>
- *   <li>Clave en curso: 409. Clave usada en otra ruta: 422.</li>
+ *   <li>Clave en curso: 409 con Retry-After. Clave usada en otra ruta: 422.</li>
  * </ul>
  * Va detrás de TenantFilter: las claves son por restaurante. Se construye en SecurityConfig.
  */
@@ -81,6 +81,8 @@ public class IdempotencyFilter extends OncePerRequestFilter {
         if (!op.getRuta().equals(ruta)) {
             error(response, 422, "Esta Idempotency-Key ya se usó en otra operación");
         } else if (op.getStatus() == null) {
+            // Retry-After distingue este 409 (vuelve a intentarlo) de uno de negocio, como un número de ticket repetido.
+            response.setHeader("Retry-After", "1");
             error(response, HttpServletResponse.SC_CONFLICT, "La operación con esta Idempotency-Key aún se está procesando");
         } else {
             response.setStatus(op.getStatus());

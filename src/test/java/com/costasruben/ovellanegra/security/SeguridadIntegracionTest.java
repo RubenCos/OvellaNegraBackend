@@ -145,6 +145,24 @@ class SeguridadIntegracionTest {
     }
 
     @Test
+    void cors_elAppDeOtroOrigenPuedeLeerLos401_yUnOrigenAjenoNoPasa() throws Exception {
+        // La app Tauri es otro origen: sin cabeceras CORS en el 401, un token caducado le parecería un fallo de red.
+        mockMvc.perform(get("/api/zonas").header("Origin", "http://tauri.localhost"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://tauri.localhost"));
+        mockMvc.perform(json(get("/api/empleados"), dispositivo, null).header("Origin", "http://tauri.localhost"))
+                .andExpect(status().isForbidden())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://tauri.localhost"));
+        mockMvc.perform(options("/api/comandas").header("Origin", "http://tauri.localhost")
+                        .header("Access-Control-Request-Method", "POST").header("Access-Control-Request-Headers", "idempotency-key"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://tauri.localhost"));
+        mockMvc.perform(get("/api/zonas").header("Origin", "http://malo.example"))
+                .andExpect(status().isForbidden())
+                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+    }
+
+    @Test
     void registrarDispositivo_conPinMalo_devuelve401() throws Exception {
         mockMvc.perform(json(post("/api/auth/dispositivo"), null,
                         "{\"codigo\":\"" + r.getCodigo() + "\",\"pin\":\"0000\",\"nombre\":\"X\",\"tipo\":\"TPV\"}"))
@@ -262,6 +280,39 @@ class SeguridadIntegracionTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.pagado").value(true))
                 .andExpect(jsonPath("$.numeroCompleto").value("TPV1-000001"));
+    }
+
+    @Test
+    void cobroSinConexion_reenviado_unSoloPago_conElNumeroYLaHoraDelTpv() throws Exception {
+        String camarero = entrar(camareroId, "1234");
+        String hace30 = java.time.LocalDateTime.now().minusMinutes(30).withNano(0).toString();
+        mockMvc.perform(json(post("/api/comandas"), camarero, "{\"mesaId\":" + mesaId + ",\"creadaSinConexion\":true,\"fechaHoraCliente\":\""
+                        + hace30 + "\",\"lineas\":[{\"platoId\":" + platoId + ",\"cantidad\":2}]}").header(IdempotencyFilter.CABECERA, "cola-c"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(json(post("/api/cobro/ticket/1"), camarero, null).header(IdempotencyFilter.CABECERA, "cola-t"))
+                .andExpect(status().isOk());
+
+        String pago = "{\"mesaNumero\":1,\"metodoPago\":\"EFECTIVO\",\"importe\":22,\"numeroTicket\":7,\"fechaHoraCliente\":\"" + hace30 + "\"}";
+        for (int vez = 0; vez < 2; vez++) {
+            mockMvc.perform(json(post("/api/cobro/pagar"), camarero, pago).header(IdempotencyFilter.CABECERA, "cola-p"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.pagado").value(true))
+                    .andExpect(jsonPath("$.numeroCompleto").value("TPV1-000007"))
+                    .andExpect(jsonPath("$.ultimoRecibo.fecha").value(hace30))
+                    .andExpect(jsonPath("$.ultimoRecibo.sinConexion").value(true));
+        }
+        assertThat(enRestaurante(() -> pagoLineaRepository.count())).isEqualTo(1);
+        assertThat(enRestaurante(() -> mesaRepository.findById(mesaId).orElseThrow().getEstado())).isEqualTo(EstadoMesa.LIBRE);
+
+        // Al volver a entrar, el TPV sabe por dónde va su serie.
+        mockMvc.perform(json(post("/api/auth/empleado"), dispositivo, "{\"empleadoId\":" + camareroId + ",\"pin\":\"1234\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ultimoTicket").value(7));
+        // La caja lo cuenta (llegó ahora) y lo enseña con su hora real.
+        mockMvc.perform(json(get("/api/caja/hoy"), admin, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pagos[0].fecha").value(hace30))
+                .andExpect(jsonPath("$.pagos[0].sinConexion").value(true));
     }
 
     @Test

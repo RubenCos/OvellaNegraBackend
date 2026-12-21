@@ -303,7 +303,8 @@ public class CajaServiceImpl implements CajaService {
     private PagoLogDto toPagoLogDto(Pago p) {
         PagoLogDto dto = new PagoLogDto();
         dto.setId(p.getId());
-        dto.setFecha(p.getFecha());
+        dto.setFecha(p.getFechaCliente() != null ? p.getFechaCliente() : p.getFecha());
+        dto.setSinConexion(p.getFechaCliente() != null);
         dto.setMesaNumero(p.getTicket().getMesa().getNumero());
         dto.setTicketId(p.getTicket().getId());
         dto.setMetodoPago(p.getMetodoPago());
