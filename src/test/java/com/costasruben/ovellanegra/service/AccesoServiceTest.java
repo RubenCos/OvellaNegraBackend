@@ -81,7 +81,7 @@ class AccesoServiceTest {
         when(tenantRunner.enTenant(eq(1L), any())).thenAnswer(inv -> ((Supplier<Object>) inv.getArgument(1)).get());
         when(dispositivoRepository.existsBySerie("TPV1")).thenReturn(true);
         when(dispositivoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-        when(jwtService.generarTokenDispositivo(eq(1L), any(), eq("TPV2"))).thenReturn("tok");
+        when(jwtService.generarTokenDispositivo(eq(1L), any(), eq("TPV2"), eq(TipoDispositivo.TPV))).thenReturn("tok");
 
         DispositivoRegistradoDto r = servicio.registrarDispositivo(
                 new RegistrarDispositivoRequest("ovella", "1234", "Barra", TipoDispositivo.TPV));
@@ -112,7 +112,7 @@ class AccesoServiceTest {
         ana.setIntentosFallidos(2);
         when(empleadoRepository.findById(2L)).thenReturn(Optional.of(ana));
         when(passwordEncoder.matches("1234", "hash-e")).thenReturn(true);
-        when(jwtService.generarTokenEmpleado(tpv, 2L, "Ana", RolEmpleado.CAMARERO)).thenReturn("tok-ana");
+        when(jwtService.generarTokenEmpleado(tpv, TipoDispositivo.TPV, 2L, "Ana", RolEmpleado.CAMARERO)).thenReturn("tok-ana");
 
         EmpleadoSesionDto r = servicio.entrarConPin(tpv, new LoginEmpleadoRequest(2L, "1234"));
 

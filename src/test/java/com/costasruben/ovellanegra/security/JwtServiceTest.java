@@ -1,5 +1,7 @@
 package com.costasruben.ovellanegra.security;
 
+import com.costasruben.ovellanegra.enums.TipoDispositivo;
+
 import com.costasruben.ovellanegra.enums.RolEmpleado;
 import com.costasruben.ovellanegra.enums.TipoToken;
 import io.jsonwebtoken.JwtException;
@@ -28,7 +30,7 @@ class JwtServiceTest {
 
     @Test
     void tokenDispositivo_llevaSuSerie() {
-        Sesion s = jwt.leerSesion(jwt.validar(jwt.generarTokenDispositivo(7L, 3L, "TPV2")));
+        Sesion s = jwt.leerSesion(jwt.validar(jwt.generarTokenDispositivo(7L, 3L, "TPV2", TipoDispositivo.TPV)));
         assertThat(s.tipo()).isEqualTo(TipoToken.DISPOSITIVO);
         assertThat(s.dispositivoId()).isEqualTo(3L);
         assertThat(s.serie()).isEqualTo("TPV2");
@@ -36,14 +38,23 @@ class JwtServiceTest {
 
     @Test
     void tokenEmpleado_heredaDispositivoYLlevaRol() {
-        Sesion disp = jwt.leerSesion(jwt.validar(jwt.generarTokenDispositivo(7L, 3L, "TPV2")));
-        Sesion s = jwt.leerSesion(jwt.validar(jwt.generarTokenEmpleado(disp, 9L, "Xosé", RolEmpleado.ENCARGADO)));
+        Sesion disp = jwt.leerSesion(jwt.validar(jwt.generarTokenDispositivo(7L, 3L, "TPV2", TipoDispositivo.TPV)));
+        Sesion s = jwt.leerSesion(jwt.validar(jwt.generarTokenEmpleado(disp, TipoDispositivo.COCINA, 9L, "Xosé", RolEmpleado.ENCARGADO)));
         assertThat(s.tipo()).isEqualTo(TipoToken.EMPLEADO);
         assertThat(s.restauranteId()).isEqualTo(7L);
         assertThat(s.serie()).isEqualTo("TPV2");
         assertThat(s.empleadoId()).isEqualTo(9L);
         assertThat(s.empleadoNombre()).isEqualTo("Xosé");
         assertThat(s.rol()).isEqualTo(RolEmpleado.ENCARGADO);
+    }
+
+    @Test
+    void tokens_llevanLaEstacionDelDispositivo() {
+        String tokDisp = jwt.generarTokenDispositivo(7L, 3L, "BAR1", TipoDispositivo.BARRA);
+        assertThat(jwt.validar(tokDisp).get("estacion", String.class)).isEqualTo("BARRA");
+        Sesion disp = jwt.leerSesion(jwt.validar(tokDisp));
+        String tokEmp = jwt.generarTokenEmpleado(disp, TipoDispositivo.BARRA, 9L, "Xosé", RolEmpleado.BARRA);
+        assertThat(jwt.validar(tokEmp).get("estacion", String.class)).isEqualTo("BARRA");
     }
 
     @Test

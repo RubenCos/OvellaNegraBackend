@@ -1,5 +1,8 @@
 package com.costasruben.ovellanegra.controller;
 
+import com.costasruben.ovellanegra.dto.CambiarEstadoLineasRequest;
+import com.costasruben.ovellanegra.enums.Curso;
+
 
 import com.costasruben.ovellanegra.dto.AnularLineaRequest;
 import com.costasruben.ovellanegra.dto.ComandaDto;
@@ -76,6 +79,24 @@ public class CocinaController {
             @PathVariable Long lineaId,
             @RequestParam EstadoLinea estado) {
         return comandaService.cambiarEstadoLinea(comandaId, lineaId, estado);
+    }
+
+    /**
+     * Varias líneas al mismo estado (empezar, tachar, despachar o recuperar un ticket de cocina).
+     * POST /api/comandas/{comandaId}/lineas/estado
+     */
+    @PostMapping("/{comandaId}/lineas/estado")
+    public ComandaDto cambiarEstadoLineas(@PathVariable Long comandaId, @Valid @RequestBody CambiarEstadoLineasRequest request) {
+        return comandaService.cambiarEstadoLineas(comandaId, request);
+    }
+
+    /**
+     * Saca a cocina lo que esperaba de ese curso y de los anteriores.
+     * POST /api/comandas/{id}/marchar?curso=SEGUNDO
+     */
+    @PostMapping("/{id}/marchar")
+    public ComandaDto marchar(@PathVariable Long id, @RequestParam Curso curso) {
+        return comandaService.marchar(id, curso);
     }
 
     /**

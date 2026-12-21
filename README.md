@@ -30,10 +30,13 @@ El repositorio contiene el **backend** (Spring Boot). El **frontend** —backoff
 - Tablero por responsable (cocina/barra): cada plato se enruta solo a quien lo prepara.
 - Cambios de estado empujados por WebSocket (STOMP sobre SockJS) — sin polling.
 - El estado de la comanda se deriva automáticamente del estado de sus líneas.
+- **Pantalla tipo KDS**: el ticket se empieza (los platos pasan a preparando), cada plato se tacha como listo y el ticket se despacha. Lo despachado y aún no servido se puede recuperar. Estados en bloque con `POST /api/comandas/{id}/lineas/estado` (`{lineaIds, estado}`): solo se avanza (pendiente → preparando → lista) y lo único que vuelve atrás es recuperar lo no servido.
+- **Cursos y marchar**: cada plato de cocina va de 1º, 2º o postre (por defecto según su categoría, o el que elija el camarero). Del envío sale ya el primer curso; lo posterior queda **en espera** hasta `POST /api/comandas/{id}/marchar?curso=SEGUNDO`. `marcharTodo: true` en el envío lo saca todo a la vez. La barra no tiene cursos y sale siempre. Cada línea lleva `horaMarcha`, de la que cuenta el temporizador de cocina.
+- El inventario se descuenta plato a plato al despacharse, una sola vez aunque se recupere.
 
 **🧑‍🍳 Camarero y mesas**
 - Mapa de mesas con estado (libre / ocupada / esperando cobro) y posición editable.
-- Entrega de líneas por responsable, independiente entre cocina y barra.
+- Entrega de líneas por responsable, independiente entre cocina y barra: «Servido» (`PATCH /api/comandas/{id}/entregar?responsable=COCINA`) marca solo lo que está listo.
 - Anulación de platos sin cobrar (`POST /api/comandas/{id}/lineas/{lineaId}/anular`, `{cantidad, motivo}`): lo que cocina aún no ha empezado lo anula cualquiera; lo que ya está en preparación o listo, solo encargado o admin y con motivo. Devuelve las raciones a la carta, queda registrado quién, qué y por qué, y si la mesa se queda vacía vuelve a estar libre. No deja la cuenta por debajo de lo ya cobrado.
 
 **💳 Cobro y caja**
@@ -46,7 +49,7 @@ El repositorio contiene el **backend** (Spring Boot). El **frontend** —backoff
 **🍽️ Backoffice de administración**
 - Gestión de carta: alta/edición de platos, disponibilidad, raciones disponibles hoy, alérgenos, fotos.
 - Dashboard con pulso del servicio en vivo (mesas, comandas activas, cobros pendientes).
-- **Módulo de inventariado contratable por restaurante**: control de stock de ingredientes, recetas (relación plato↔ingrediente) y descuento automático de stock al completar cada comanda. Lo activa o desactiva la plataforma según lo contratado (`PATCH /api/plataforma/restaurantes/{id}/modulos`); si no lo tiene, sus endpoints responden 403 y no se descuenta stock.
+- **Módulo de inventariado contratable por restaurante**: control de stock de ingredientes, recetas (relación plato↔ingrediente) y descuento automático de stock al despachar cada plato. Lo activa o desactiva la plataforma según lo contratado (`PATCH /api/plataforma/restaurantes/{id}/modulos`); si no lo tiene, sus endpoints responden 403 y no se descuenta stock.
 
 **🏢 Multi-restaurante (SaaS)**
 - Varios restaurantes comparten instancia y base de datos sin ver datos ni comandas de los demás.
@@ -128,6 +131,7 @@ El acceso tiene tres niveles, cada uno con su tipo de JWT (claim `typ`):
 | `EMPLEADO` (12 h) | `POST /api/auth/empleado` con `empleadoId` + PIN de 4 cifras, enviando el token del dispositivo | El trabajo del día; lleva el rol (`CAMARERO`, `ENCARGADO`, `BARRA`, `COCINA`) |
 
 - Cada dispositivo recibe una serie propia (`TPV1`, `COC1`...) que numera los tickets que cobra.
+- Los tokens de dispositivo y de empleado llevan el claim `estacion` (`TPV`, `COCINA`, `BARRA`): el TPV abre la sala o la pantalla de cocina según el dispositivo.
 - Tras 3 PIN erróneos seguidos el empleado queda bloqueado 30 s (`423`).
 - Cerrar caja (`POST /api/caja/cierre`) y anotar entradas o salidas de efectivo (`POST /api/caja/movimientos`) exige `ADMIN` o `ENCARGADO`. El arqueo ciego lo activa solo el dueño (`PATCH /api/config/caja`).
 - Cada pago guarda quién lo cobró y desde qué dispositivo; el cierre de caja firma con el empleado si no se indica responsable.
@@ -196,7 +200,7 @@ El operador del SaaS entra con `POST /api/plataforma/login {usuario, password}` 
 
 ## Testing
 
-285 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, el arqueo ciego, la numeración de los Z por restaurante, la anulación de platos por rol, la cuenta a partes iguales, cuatro TPV sacando la cuenta a la vez (un solo ticket), la idempotencia y la numeración de tickets, y `PlataformaIntegracionTest` que suspender o revocar corta los tokens ya emitidos. Cobertura deliberada de casos positivos y negativos.
+306 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, el arqueo ciego, la numeración de los Z por restaurante, la anulación de platos por rol, la cuenta a partes iguales, cuatro TPV sacando la cuenta a la vez (un solo ticket), el circuito de cocina (cursos, empezar, despachar, servir y marchar), la idempotencia y la numeración de tickets, y `PlataformaIntegracionTest` que suspender o revocar corta los tokens ya emitidos. Cobertura deliberada de casos positivos y negativos.
 
 Requiere un MySQL local con la base `restaurante_db` y las credenciales en `env.properties`.
 

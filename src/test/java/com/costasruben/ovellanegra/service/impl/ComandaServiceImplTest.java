@@ -222,6 +222,31 @@ class ComandaServiceImplTest {
     }
 
     @Test
+    void entregarLineasResponsable_soloLoListo_loQueSePreparaSigueEnCocina() {
+        Comanda comanda = comandaConCocinaYBarra();
+        LineaComanda otra = LineaComanda.builder().id(3L).comanda(comanda).plato(plato(true)).cantidad(1)
+                .precioUnitario(BigDecimal.TEN).estado(EstadoLinea.EN_PREPARACION).build();
+        comanda.getLineas().add(otra);
+        when(comandaRepository.findByIdWithLineas(99L)).thenReturn(java.util.Optional.of(comanda));
+        when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        comandaService.entregarLineasResponsable(99L, Responsable.COCINA);
+
+        assertThat(comanda.getLineas().get(0).getEntregada()).isTrue();
+        assertThat(otra.getEntregada()).isFalse();
+    }
+
+    @Test
+    void entregarLineasResponsable_nadaListo_400() {
+        Comanda comanda = comandaConCocinaYBarra();
+        comanda.getLineas().get(1).setEstado(EstadoLinea.EN_PREPARACION);
+        when(comandaRepository.findByIdWithLineas(99L)).thenReturn(java.util.Optional.of(comanda));
+
+        assertThatThrownBy(() -> comandaService.entregarLineasResponsable(99L, Responsable.BARRA))
+                .isInstanceOf(RestauranteException.class).hasMessageContaining("barra");
+    }
+
+    @Test
     void crearComanda_racionEntera_descuenta1DelContador() {
         Plato plato = platoConRaciones(new BigDecimal("15.0"));
         when(mesaRepository.bloquear(10L)).thenReturn(java.util.Optional.of(mesa(EstadoMesa.OCUPADA)));
@@ -291,6 +316,8 @@ class ComandaServiceImplTest {
     @Test
     void cambiarEstado_aLista_conModuloInventarioActivo_descuentaStock() {
         Comanda comanda = Comanda.builder().id(50L).mesa(mesa(EstadoMesa.OCUPADA)).estado(EstadoComanda.EN_PREPARACION).build();
+        comanda.getLineas().add(LineaComanda.builder().id(1L).comanda(comanda).plato(plato(true))
+                .cantidad(1).precioUnitario(BigDecimal.TEN).estado(EstadoLinea.EN_PREPARACION).build());
         when(comandaRepository.findByIdWithLineas(50L)).thenReturn(java.util.Optional.of(comanda));
         when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -299,7 +326,8 @@ class ComandaServiceImplTest {
         ComandaDto dto = comandaService.cambiarEstado(50L, EstadoComanda.LISTA);
 
         assertThat(dto.getEstado()).isEqualTo(EstadoComanda.LISTA);
-        verify(inventarioService).descontarStockPorComanda(50L);
+        verify(inventarioService).descontarStock(comanda.getLineas());
+        assertThat(comanda.getLineas().get(0).getStockDescontado()).isTrue();
         verify(tiempoReal).comanda(dto);
     }
 
@@ -307,6 +335,8 @@ class ComandaServiceImplTest {
     void cambiarEstado_aLista_conModuloInventarioDesactivado_noLanzaExcepcionYNoLlamaAlServicio() {
         when(moduloInventario.habilitado()).thenReturn(false);
         Comanda comanda = Comanda.builder().id(51L).mesa(mesa(EstadoMesa.OCUPADA)).estado(EstadoComanda.EN_PREPARACION).build();
+        comanda.getLineas().add(LineaComanda.builder().id(1L).comanda(comanda).plato(plato(true))
+                .cantidad(1).precioUnitario(BigDecimal.TEN).estado(EstadoLinea.EN_PREPARACION).build());
         when(comandaRepository.findByIdWithLineas(51L)).thenReturn(java.util.Optional.of(comanda));
         when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -500,6 +530,200 @@ class ComandaServiceImplTest {
         como(TipoToken.EMPLEADO, RolEmpleado.CAMARERO);
         comandaCon(EstadoLinea.PENDIENTE);
         assertThatThrownBy(() -> comandaService.anularLinea(20L, 99L, anular(1, null)))
+                .isInstanceOf(EntityNotFoundException.class);
+    }
+
+    // ── Cursos y marchar ────────────────────────────────────────
+
+    private Plato platoDe(long id, String nombre, CategoriaPlato categoria) {
+        return Plato.builder().id(id).nombre(nombre).precio(BigDecimal.TEN).categoria(categoria).disponible(true)
+                .responsable(categoria == CategoriaPlato.BEBIDA ? Responsable.BARRA : Responsable.COCINA).build();
+    }
+
+    private CrearComandaRequest.LineaRequest linea(long platoId, com.costasruben.ovellanegra.enums.Curso curso) {
+        CrearComandaRequest.LineaRequest l = new CrearComandaRequest.LineaRequest();
+        l.setPlatoId(platoId);
+        l.setCantidad(1);
+        l.setCurso(curso);
+        return l;
+    }
+
+    /** Croquetas (entrante), raxo (segundo), tarta (postre) y caña (bebida). */
+    private void cartaConCursos() {
+        lenient().when(platoRepository.findById(1L)).thenReturn(java.util.Optional.of(platoDe(1L, "Croquetas", CategoriaPlato.ENTRANTE)));
+        lenient().when(platoRepository.findById(2L)).thenReturn(java.util.Optional.of(platoDe(2L, "Raxo", CategoriaPlato.SEGUNDO)));
+        lenient().when(platoRepository.findById(3L)).thenReturn(java.util.Optional.of(platoDe(3L, "Tarta", CategoriaPlato.POSTRE)));
+        lenient().when(platoRepository.findById(4L)).thenReturn(java.util.Optional.of(platoDe(4L, "Caña", CategoriaPlato.BEBIDA)));
+        when(mesaRepository.bloquear(10L)).thenReturn(java.util.Optional.of(mesa(EstadoMesa.OCUPADA)));
+        when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+    }
+
+    private CrearComandaRequest envio(Boolean marcharTodo, CrearComandaRequest.LineaRequest... lineas) {
+        CrearComandaRequest req = new CrearComandaRequest();
+        req.setMesaId(10L);
+        req.setLineas(List.of(lineas));
+        req.setMarcharTodo(marcharTodo);
+        return req;
+    }
+
+    @Test
+    void crearComanda_cursoPorCategoria_retieneLosPosteriores_yLaBarraSale() {
+        cartaConCursos();
+
+        ComandaDto dto = comandaService.crearComanda(envio(null, linea(1L, null), linea(2L, null), linea(3L, null), linea(4L, null)));
+
+        var l = dto.getLineas();
+        assertThat(l).extracting(x -> x.getCurso()).containsExactly(
+                com.costasruben.ovellanegra.enums.Curso.PRIMERO, com.costasruben.ovellanegra.enums.Curso.SEGUNDO,
+                com.costasruben.ovellanegra.enums.Curso.POSTRE, null);
+        assertThat(l).extracting(x -> x.getRetenida()).containsExactly(false, true, true, false);
+    }
+
+    @Test
+    void crearComanda_cursoElegido_mandaSobreLaCategoria() {
+        cartaConCursos();
+
+        ComandaDto dto = comandaService.crearComanda(envio(null,
+                linea(1L, com.costasruben.ovellanegra.enums.Curso.SEGUNDO), linea(2L, null)));
+
+        // Las croquetas van de segundo con el raxo: es el primer curso del envío y sale entero.
+        assertThat(dto.getLineas()).extracting(x -> x.getRetenida()).containsExactly(false, false);
+    }
+
+    @Test
+    void crearComanda_marcharTodo_noRetieneNada() {
+        cartaConCursos();
+
+        ComandaDto dto = comandaService.crearComanda(envio(true, linea(1L, null), linea(2L, null)));
+
+        assertThat(dto.getLineas()).extracting(x -> x.getRetenida()).containsOnly(false);
+    }
+
+    @Test
+    void crearComanda_sigueDeSoloSegundos_conLosPrimerosFuera_saleYa() {
+        cartaConCursos();
+        Comanda existente = Comanda.builder().id(99L).mesa(mesa(EstadoMesa.OCUPADA)).estado(EstadoComanda.LISTA).build();
+        existente.getLineas().add(LineaComanda.builder().id(7L).comanda(existente).plato(platoDe(1L, "Croquetas", CategoriaPlato.ENTRANTE))
+                .cantidad(1).precioUnitario(BigDecimal.TEN).estado(EstadoLinea.LISTA)
+                .curso(com.costasruben.ovellanegra.enums.Curso.PRIMERO).build());
+        when(comandaRepository.findComandasActivasPorMesa(10L)).thenReturn(List.of(existente));
+
+        ComandaDto dto = comandaService.crearComanda(envio(null, linea(2L, null)));
+
+        assertThat(dto.getLineas().get(1).getRetenida()).isFalse();
+    }
+
+    @Test
+    void crearComanda_masSegundos_conSegundosEsperando_esperanConEllos() {
+        cartaConCursos();
+        Comanda existente = Comanda.builder().id(99L).mesa(mesa(EstadoMesa.OCUPADA)).estado(EstadoComanda.PENDIENTE).build();
+        existente.getLineas().add(LineaComanda.builder().id(7L).comanda(existente).plato(platoDe(2L, "Raxo", CategoriaPlato.SEGUNDO))
+                .cantidad(1).precioUnitario(BigDecimal.TEN).curso(com.costasruben.ovellanegra.enums.Curso.SEGUNDO).retenida(true).build());
+        when(comandaRepository.findComandasActivasPorMesa(10L)).thenReturn(List.of(existente));
+
+        ComandaDto dto = comandaService.crearComanda(envio(null, linea(2L, null)));
+
+        assertThat(dto.getLineas().get(1).getRetenida()).isTrue();
+    }
+
+    private Comanda comandaConEspera() {
+        Comanda c = Comanda.builder().id(99L).mesa(mesa(EstadoMesa.OCUPADA)).estado(EstadoComanda.EN_PREPARACION).build();
+        c.getLineas().add(LineaComanda.builder().id(1L).comanda(c).plato(platoDe(1L, "Croquetas", CategoriaPlato.ENTRANTE))
+                .cantidad(1).precioUnitario(BigDecimal.TEN).estado(EstadoLinea.EN_PREPARACION)
+                .curso(com.costasruben.ovellanegra.enums.Curso.PRIMERO).horaMarcha(LocalDateTime.now().minusMinutes(5)).build());
+        c.getLineas().add(LineaComanda.builder().id(2L).comanda(c).plato(platoDe(2L, "Raxo", CategoriaPlato.SEGUNDO))
+                .cantidad(1).precioUnitario(BigDecimal.TEN).curso(com.costasruben.ovellanegra.enums.Curso.SEGUNDO).retenida(true).build());
+        c.getLineas().add(LineaComanda.builder().id(3L).comanda(c).plato(platoDe(3L, "Tarta", CategoriaPlato.POSTRE))
+                .cantidad(1).precioUnitario(BigDecimal.TEN).curso(com.costasruben.ovellanegra.enums.Curso.POSTRE).retenida(true).build());
+        lenient().when(comandaRepository.findByIdWithLineas(99L)).thenReturn(java.util.Optional.of(c));
+        lenient().when(comandaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        return c;
+    }
+
+    @Test
+    void marchar_segundos_saleElRaxoConSuHora_yElPostreSigueEsperando() {
+        Comanda c = comandaConEspera();
+
+        ComandaDto dto = comandaService.marchar(99L, com.costasruben.ovellanegra.enums.Curso.SEGUNDO);
+
+        assertThat(c.getLineas().get(1).getRetenida()).isFalse();
+        assertThat(c.getLineas().get(1).getHoraMarcha()).isNotNull();
+        assertThat(c.getLineas().get(2).getRetenida()).isTrue();
+        verify(mesaRepository).bloquear(10L);
+        verify(tiempoReal).comanda(dto);
+    }
+
+    @Test
+    void marchar_nadaEnEspera_400() {
+        Comanda c = comandaConEspera();
+        c.getLineas().forEach(l -> l.setRetenida(false));
+
+        assertThatThrownBy(() -> comandaService.marchar(99L, com.costasruben.ovellanegra.enums.Curso.POSTRE))
+                .isInstanceOf(RestauranteException.class);
+        verify(tiempoReal, never()).comanda(any());
+    }
+
+    private com.costasruben.ovellanegra.dto.CambiarEstadoLineasRequest estados(EstadoLinea e, Long... ids) {
+        return new com.costasruben.ovellanegra.dto.CambiarEstadoLineasRequest(List.of(ids), e);
+    }
+
+    @Test
+    void cambiarEstadoLineas_listo_descuentaUnaVezYAvisaUnaVez() {
+        Comanda c = comandaConEspera();
+        when(moduloInventario.habilitado()).thenReturn(true);
+
+        comandaService.cambiarEstadoLineas(99L, estados(EstadoLinea.LISTA, 1L));
+        // Recuperar y volver a despachar no descuenta otra vez.
+        comandaService.cambiarEstadoLineas(99L, estados(EstadoLinea.EN_PREPARACION, 1L));
+        comandaService.cambiarEstadoLineas(99L, estados(EstadoLinea.LISTA, 1L));
+
+        verify(inventarioService, times(1)).descontarStock(any());
+        verify(tiempoReal, times(3)).comanda(any());
+        assertThat(c.getLineas().get(0).getEstado()).isEqualTo(EstadoLinea.LISTA);
+    }
+
+    @Test
+    void cambiarEstadoLineas_pendienteALista_sinEmpezar_vale() {
+        Comanda c = comandaConEspera();
+        c.getLineas().get(0).setEstado(EstadoLinea.PENDIENTE);
+
+        ComandaDto dto = comandaService.cambiarEstadoLineas(99L, estados(EstadoLinea.LISTA, 1L));
+
+        assertThat(dto.getLineas().get(0).getEstado()).isEqualTo(EstadoLinea.LISTA);
+    }
+
+    @Test
+    void cambiarEstadoLineas_retenida_400_ySinCambiosEnLasDemas() {
+        Comanda c = comandaConEspera();
+
+        assertThatThrownBy(() -> comandaService.cambiarEstadoLineas(99L, estados(EstadoLinea.LISTA, 1L, 2L)))
+                .isInstanceOf(RestauranteException.class).hasMessageContaining("espera");
+        assertThat(c.getLineas().get(0).getEstado()).isEqualTo(EstadoLinea.EN_PREPARACION);
+    }
+
+    @Test
+    void cambiarEstadoLineas_volverAPendiente_400() {
+        comandaConEspera();
+
+        assertThatThrownBy(() -> comandaService.cambiarEstadoLineas(99L, estados(EstadoLinea.PENDIENTE, 1L)))
+                .isInstanceOf(RestauranteException.class);
+    }
+
+    @Test
+    void cambiarEstadoLineas_recuperarLoYaServido_400() {
+        Comanda c = comandaConEspera();
+        c.getLineas().get(0).setEstado(EstadoLinea.LISTA);
+        c.getLineas().get(0).setEntregada(true);
+
+        assertThatThrownBy(() -> comandaService.cambiarEstadoLineas(99L, estados(EstadoLinea.EN_PREPARACION, 1L)))
+                .isInstanceOf(RestauranteException.class).hasMessageContaining("servido");
+    }
+
+    @Test
+    void cambiarEstadoLineas_lineaDeOtraComanda_404() {
+        comandaConEspera();
+
+        assertThatThrownBy(() -> comandaService.cambiarEstadoLineas(99L, estados(EstadoLinea.LISTA, 42L)))
                 .isInstanceOf(EntityNotFoundException.class);
     }
 }

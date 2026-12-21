@@ -1,5 +1,7 @@
 package com.costasruben.ovellanegra.security;
 
+import com.costasruben.ovellanegra.enums.TipoDispositivo;
+
 import com.costasruben.ovellanegra.enums.RolEmpleado;
 import com.costasruben.ovellanegra.enums.TipoToken;
 import io.jsonwebtoken.Claims;
@@ -24,6 +26,8 @@ public class JwtService {
     private static final String CLAIM_EMPLEADO = "eid";
     private static final String CLAIM_NOMBRE = "nombre";
     private static final String CLAIM_ROL = "rol";
+    /** Qué pantalla es el dispositivo (TPV, COCINA o BARRA): el frontend abre la sala o la cocina. */
+    private static final String CLAIM_ESTACION = "estacion";
     /** Un dispositivo se registra una vez y no debería volver a pedir credenciales del restaurante. */
     private static final Duration VIDA_DISPOSITIVO = Duration.ofDays(365);
     /** Un turno largo; al día siguiente el empleado vuelve a meter su PIN. */
@@ -44,17 +48,19 @@ public class JwtService {
         return base(subject, restauranteId, TipoToken.ADMIN, Duration.ofMillis(expirationMs)).compact();
     }
 
-    public String generarTokenDispositivo(Long restauranteId, Long dispositivoId, String serie) {
+    public String generarTokenDispositivo(Long restauranteId, Long dispositivoId, String serie, TipoDispositivo estacion) {
         return base(serie, restauranteId, TipoToken.DISPOSITIVO, VIDA_DISPOSITIVO)
                 .claim(CLAIM_DISPOSITIVO, dispositivoId)
                 .claim(CLAIM_SERIE, serie)
+                .claim(CLAIM_ESTACION, estacion.name())
                 .compact();
     }
 
-    public String generarTokenEmpleado(Sesion dispositivo, Long empleadoId, String nombre, RolEmpleado rol) {
+    public String generarTokenEmpleado(Sesion dispositivo, TipoDispositivo estacion, Long empleadoId, String nombre, RolEmpleado rol) {
         return base(nombre, dispositivo.restauranteId(), TipoToken.EMPLEADO, VIDA_EMPLEADO)
                 .claim(CLAIM_DISPOSITIVO, dispositivo.dispositivoId())
                 .claim(CLAIM_SERIE, dispositivo.serie())
+                .claim(CLAIM_ESTACION, estacion.name())
                 .claim(CLAIM_EMPLEADO, empleadoId)
                 .claim(CLAIM_NOMBRE, nombre)
                 .claim(CLAIM_ROL, rol.name())

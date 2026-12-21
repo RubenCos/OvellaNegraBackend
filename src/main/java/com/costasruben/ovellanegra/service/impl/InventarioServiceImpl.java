@@ -83,7 +83,13 @@ public class InventarioServiceImpl implements InventarioService {
             return;
         }
 
-        for (LineaComanda linea : comanda.getLineas()) {
+        descontarStock(comanda.getLineas());
+    }
+
+    @Override
+    @Transactional
+    public void descontarStock(List<LineaComanda> lineas) {
+        for (LineaComanda linea : lineas) {
             Long platoId = linea.getPlato().getId();
 
             // JOIN FETCH: carga el Inventario dentro de cada PlatoIngrediente

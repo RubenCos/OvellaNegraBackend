@@ -338,6 +338,39 @@ class SeguridadIntegracionTest {
     }
 
     @Test
+    void cocina_enviarConCursos_empezarDespacharServirYMarchar() throws Exception {
+        String camarero = entrar(camareroId, "1234");
+        MvcResult res = mockMvc.perform(json(post("/api/comandas"), camarero,
+                        "{\"mesaId\":" + mesaId + ",\"lineas\":[{\"platoId\":" + platoId + ",\"cantidad\":1,\"curso\":\"PRIMERO\"},"
+                                + "{\"platoId\":" + platoId + ",\"cantidad\":2,\"curso\":\"SEGUNDO\"}]}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.lineas[0].retenida").value(false))
+                .andExpect(jsonPath("$.lineas[0].horaMarcha").exists())
+                .andExpect(jsonPath("$.lineas[1].retenida").value(true))
+                .andReturn();
+        String comanda = "/api/comandas/" + leer(res, "$.id");
+        String primero = leer(res, "$.lineas[0].id"), segundo = leer(res, "$.lineas[1].id");
+
+        // Lo que espera no se puede empezar.
+        mockMvc.perform(json(post(comanda + "/lineas/estado"), camarero, "{\"lineaIds\":[" + segundo + "],\"estado\":\"EN_PREPARACION\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(json(post(comanda + "/lineas/estado"), camarero, "{\"lineaIds\":[" + primero + "],\"estado\":\"EN_PREPARACION\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.estado").value("EN_PREPARACION"));
+        // Servir antes de que esté listo no hace nada.
+        mockMvc.perform(json(patch(comanda + "/entregar?responsable=COCINA"), camarero, null)).andExpect(status().isBadRequest());
+        mockMvc.perform(json(post(comanda + "/lineas/estado"), camarero, "{\"lineaIds\":[" + primero + "],\"estado\":\"LISTA\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(json(patch(comanda + "/entregar?responsable=COCINA"), camarero, null))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.lineas[0].entregada").value(true));
+
+        mockMvc.perform(json(post(comanda + "/marchar?curso=SEGUNDO"), camarero, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lineas[1].retenida").value(false))
+                .andExpect(jsonPath("$.lineas[1].horaMarcha").exists());
+        mockMvc.perform(json(post(comanda + "/marchar?curso=SEGUNDO"), camarero, null)).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void plano_loGuardaElAdminYLoLeeElTpv() throws Exception {
         String camarero = entrar(camareroId, "1234");
         MvcResult zona = mockMvc.perform(json(post("/api/zonas"), admin, "{\"nombre\":\"Terraza\"}"))

@@ -1,6 +1,8 @@
 package com.costasruben.ovellanegra.service;
 
 import com.costasruben.ovellanegra.dto.AnularLineaRequest;
+import com.costasruben.ovellanegra.dto.CambiarEstadoLineasRequest;
+import com.costasruben.ovellanegra.enums.Curso;
 import java.util.Optional;
 
 import com.costasruben.ovellanegra.dto.ComandaDto;
@@ -48,6 +50,16 @@ public interface ComandaService {
      * Devuelve la comanda actualizada, o vacío si se ha quedado sin líneas y se ha borrado.
      */
     Optional<ComandaDto> anularLinea(Long comandaId, Long lineaId, AnularLineaRequest request);
+
+    /**
+     * Varias líneas al mismo estado de una vez (un ticket de cocina). Solo avanza: de pendiente a
+     * preparando o lista, de preparando a lista, y de lista a preparando para recuperar lo que no
+     * se ha servido. Lo retenido no se toca hasta que se marcha.
+     */
+    ComandaDto cambiarEstadoLineas(Long comandaId, CambiarEstadoLineasRequest request);
+
+    /** Saca a cocina lo retenido de ese curso y de los anteriores. */
+    ComandaDto marchar(Long comandaId, Curso curso);
 
     List<ComandaDto> obtenerComandasActivas();
     List<ComandaDto> obtenerPorMesa(Long mesaId);

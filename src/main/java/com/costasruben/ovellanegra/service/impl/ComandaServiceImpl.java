@@ -1,6 +1,8 @@
 package com.costasruben.ovellanegra.service.impl;
 
 import com.costasruben.ovellanegra.dto.AnularLineaRequest;
+import com.costasruben.ovellanegra.dto.CambiarEstadoLineasRequest;
+import com.costasruben.ovellanegra.enums.Curso;
 import com.costasruben.ovellanegra.dto.ComandaDto;
 import com.costasruben.ovellanegra.dto.CrearComandaRequest;
 import com.costasruben.ovellanegra.dto.LineaComandaDto;
@@ -31,6 +33,11 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.List;
 import java.util.Optional;
 
@@ -66,7 +73,8 @@ public class ComandaServiceImpl implements ComandaService {
         // Solo el personal puede marcar una comanda como tomada sin conexión: desde la
         // carta pública (sin sesión) el flag se ignora y las raciones se respetan.
         boolean sinConexion = Boolean.TRUE.equals(request.getCreadaSinConexion()) && Sesion.actual().isPresent();
-        LocalDateTime fechaHora = sinConexion && request.getFechaHoraCliente() != null ? request.getFechaHoraCliente() : null;
+        // Un solo instante para todo el envío: cocina agrupa en un ticket lo que llegó a la vez.
+        LocalDateTime fechaHora = sinConexion && request.getFechaHoraCliente() != null ? request.getFechaHoraCliente() : LocalDateTime.now();
 
         List<Comanda> activas = comandaRepository.findComandasActivasPorMesa(mesa.getId());
         boolean esNueva = activas.isEmpty();
@@ -81,9 +89,14 @@ public class ComandaServiceImpl implements ComandaService {
         }
 
         List<String> avisos = new ArrayList<>();
+        List<LineaComanda> nuevas = new ArrayList<>();
         for (CrearComandaRequest.LineaRequest lr : request.getLineas()) {
-            comanda.getLineas().add(construirLinea(comanda, lr, avisos, sinConexion, fechaHora));
+            nuevas.add(construirLinea(comanda, lr, avisos, sinConexion, fechaHora));
         }
+        // Sin conexión la comida ya salió: no hay nada que esperar.
+        if (!Boolean.TRUE.equals(request.getMarcharTodo()) && !sinConexion)
+            retenerCursosPosteriores(comanda.getLineas(), nuevas);
+        comanda.getLineas().addAll(nuevas);
 
         if (!esNueva) {
             comanda.setEstado(derivarEstado(comanda));
@@ -101,6 +114,26 @@ public class ComandaServiceImpl implements ComandaService {
         tiempoReal.comanda(dto);
         log.info("{} #{} enviada a cocina — mesa {}", esNueva ? "Comanda" : "Sigue sobre comanda", saved.getId(), mesa.getNumero());
         return dto;
+    }
+
+    /**
+     * Del envío sale ya el primer curso de cocina; los posteriores esperan a que la sala los marche.
+     * Lo de un curso que ya esperaba en la comanda (un «sigue» de más segundos) espera con ello.
+     * La barra no tiene curso y sale siempre.
+     */
+    private static void retenerCursosPosteriores(List<LineaComanda> existentes, List<LineaComanda> nuevas) {
+        Curso primero = nuevas.stream().map(LineaComanda::getCurso).filter(Objects::nonNull)
+                .min(Comparator.naturalOrder()).orElse(null);
+        if (primero == null) return;
+        Curso yaEsperando = existentes.stream().filter(l -> Boolean.TRUE.equals(l.getRetenida()))
+                .map(LineaComanda::getCurso).filter(Objects::nonNull)
+                .min(Comparator.naturalOrder()).orElse(null);
+        for (LineaComanda l : nuevas) {
+            if (l.getCurso() == null) continue;
+            boolean posterior = l.getCurso().compareTo(primero) > 0;
+            boolean esperaConOtros = yaEsperando != null && l.getCurso().compareTo(yaEsperando) >= 0;
+            if (posterior || esperaConOtros) l.setRetenida(true);
+        }
     }
 
     /**
@@ -146,37 +179,81 @@ public class ComandaServiceImpl implements ComandaService {
         }
 
         BigDecimal precioUnitario = tamano == TamanoRacion.MEDIA ? plato.getPrecioMediaRacion() : plato.getPrecio();
+        Curso curso = responsableDe(plato) == Responsable.BARRA ? null
+                : lr.getCurso() != null ? lr.getCurso() : Curso.de(plato.getCategoria()).orElse(Curso.PRIMERO);
 
         return LineaComanda.builder()
                 .comanda(comanda).plato(plato).cantidad(cantidadFinal).tamano(tamano)
                 .precioUnitario(precioUnitario).observaciones(lr.getObservaciones())
-                .estado(EstadoLinea.PENDIENTE).fechaHora(fechaHora).build();
+                .estado(EstadoLinea.PENDIENTE).fechaHora(fechaHora).curso(curso).build();
     }
 
     @Override
     @Transactional
     public ComandaDto cambiarEstadoLinea(Long comandaId, Long lineaId, EstadoLinea nuevoEstado) {
-        Comanda comanda = comandaRepository.findByIdWithLineas(comandaId)
+        return cambiarEstadoLineas(comandaId, new CambiarEstadoLineasRequest(List.of(lineaId), nuevoEstado));
+    }
+
+    @Override
+    @Transactional
+    public ComandaDto cambiarEstadoLineas(Long comandaId, CambiarEstadoLineasRequest request) {
+        Comanda comanda = buscar(comandaId);
+        Map<Long, LineaComanda> porId = comanda.getLineas().stream()
+                .collect(Collectors.toMap(LineaComanda::getId, Function.identity()));
+        List<LineaComanda> lineas = request.lineaIds().stream().distinct()
+                .map(id -> Optional.ofNullable(porId.get(id))
+                        .orElseThrow(() -> new EntityNotFoundException("Línea no encontrada: " + id)))
+                .toList();
+        lineas.forEach(l -> validarTransicion(l, request.estado()));
+        lineas.forEach(l -> l.setEstado(request.estado()));
+        return guardarYPublicar(comanda);
+    }
+
+    /** Cocina solo avanza; lo único que vuelve atrás es recuperar lo despachado y aún no servido. */
+    private static void validarTransicion(LineaComanda l, EstadoLinea destino) {
+        String plato = l.getPlato().getNombre();
+        if (Boolean.TRUE.equals(l.getRetenida()))
+            throw new RestauranteException("'" + plato + "' está en espera: la sala aún no lo ha marchado.");
+        EstadoLinea origen = l.getEstado();
+        if (origen == destino) return;
+        if (origen == EstadoLinea.LISTA && Boolean.TRUE.equals(l.getEntregada()))
+            throw new RestauranteException("'" + plato + "' ya está servido.");
+        boolean valida = switch (destino) {
+            case EN_PREPARACION -> origen == EstadoLinea.PENDIENTE || origen == EstadoLinea.LISTA;
+            case LISTA -> true;
+            case PENDIENTE -> false;
+        };
+        if (!valida)
+            throw new RestauranteException("'" + plato + "' no puede volver a pendiente.");
+    }
+
+    @Override
+    @Transactional
+    public ComandaDto marchar(Long comandaId, Curso curso) {
+        Comanda comanda = buscar(comandaId);
+        mesaRepository.bloquear(comanda.getMesa().getId());
+        List<LineaComanda> salen = comanda.getLineas().stream()
+                .filter(l -> Boolean.TRUE.equals(l.getRetenida()) && l.getCurso() != null
+                        && l.getCurso().compareTo(curso) <= 0)
+                .toList();
+        if (salen.isEmpty())
+            throw new RestauranteException("No hay nada en espera para marchar en la mesa " + comanda.getMesa().getNumero() + ".");
+        LocalDateTime ahora = LocalDateTime.now();
+        salen.forEach(l -> { l.setRetenida(false); l.setHoraMarcha(ahora); });
+        log.info("Marcha {} en la mesa {}", curso, comanda.getMesa().getNumero());
+        return guardarYPublicar(comanda);
+    }
+
+    private Comanda buscar(Long comandaId) {
+        return comandaRepository.findByIdWithLineas(comandaId)
                 .orElseThrow(() -> new EntityNotFoundException("Comanda no encontrada: " + comandaId));
+    }
 
-        LineaComanda linea = comanda.getLineas().stream()
-                .filter(l -> l.getId().equals(lineaId)).findFirst()
-                .orElseThrow(() -> new EntityNotFoundException("Línea no encontrada: " + lineaId));
-
-        linea.setEstado(nuevoEstado);
-        lineaComandaRepository.save(linea);
-
-        EstadoComanda estadoAnterior = comanda.getEstado();
-        EstadoComanda estadoNuevo   = derivarEstado(comanda);
-        comanda.setEstado(estadoNuevo);
-        Comanda saved = comandaRepository.save(comanda);
-
-        if (estadoAnterior != EstadoComanda.LISTA && estadoNuevo == EstadoComanda.LISTA) {
-            descontarStockSiProcede(comandaId);
-            log.info("Comanda #{} completada", comandaId);
-        }
-
-        ComandaDto dto = toDto(saved);
+    /** Recalcula el estado, descuenta el inventario de lo recién despachado y avisa una sola vez. */
+    private ComandaDto guardarYPublicar(Comanda comanda) {
+        comanda.setEstado(derivarEstado(comanda));
+        descontarStock(comanda.getLineas().stream().filter(l -> l.getEstado() == EstadoLinea.LISTA).toList());
+        ComandaDto dto = toDto(comandaRepository.save(comanda));
         tiempoReal.comanda(dto);
         return dto;
     }
@@ -277,8 +354,12 @@ public class ComandaServiceImpl implements ComandaService {
         tiempoReal.mesa(mesa);
     }
 
-    private void descontarStockSiProcede(Long comandaId) {
-        if (moduloInventario.habilitado()) inventarioService.descontarStockPorComanda(comandaId);
+    /** Cada línea descuenta una sola vez, aunque se recupere y se vuelva a despachar. */
+    private void descontarStock(List<LineaComanda> lineas) {
+        List<LineaComanda> pendientes = lineas.stream().filter(l -> !Boolean.TRUE.equals(l.getStockDescontado())).toList();
+        if (pendientes.isEmpty()) return;
+        if (moduloInventario.habilitado()) inventarioService.descontarStock(pendientes);
+        pendientes.forEach(l -> l.setStockDescontado(true));
     }
 
     private EstadoComanda derivarEstado(Comanda comanda) {
@@ -310,9 +391,15 @@ public class ComandaServiceImpl implements ComandaService {
         Comanda comanda = comandaRepository.findByIdWithLineas(comandaId)
                 .orElseThrow(() -> new EntityNotFoundException("Comanda no encontrada: " + comandaId));
 
-        comanda.getLineas().stream()
-                .filter(l -> responsableDe(l) == responsable)
-                .forEach(l -> l.setEntregada(true));
+        // Solo se sirve lo que está listo: lo que aún se prepara o espera sigue en cocina.
+        List<LineaComanda> servidas = comanda.getLineas().stream()
+                .filter(l -> responsableDe(l) == responsable && l.getEstado() == EstadoLinea.LISTA
+                        && !Boolean.TRUE.equals(l.getEntregada()))
+                .toList();
+        if (servidas.isEmpty())
+            throw new RestauranteException("No hay nada listo de " + (responsable == Responsable.BARRA ? "barra" : "cocina")
+                    + " en la mesa " + comanda.getMesa().getNumero() + ".");
+        servidas.forEach(l -> l.setEntregada(true));
 
         if (comanda.getLineas().stream().allMatch(LineaComanda::getEntregada)) {
             comanda.setEstado(EstadoComanda.ENTREGADO);
@@ -329,10 +416,8 @@ public class ComandaServiceImpl implements ComandaService {
     public ComandaDto cambiarEstado(Long comandaId, EstadoComanda nuevoEstado) {
         Comanda comanda = comandaRepository.findByIdWithLineas(comandaId)
                 .orElseThrow(() -> new EntityNotFoundException("Comanda no encontrada: " + comandaId));
-        EstadoComanda anterior = comanda.getEstado();
         comanda.setEstado(nuevoEstado);
-        if (anterior != EstadoComanda.LISTA && nuevoEstado == EstadoComanda.LISTA)
-            descontarStockSiProcede(comandaId);
+        if (nuevoEstado == EstadoComanda.LISTA) descontarStock(comanda.getLineas());
         Comanda saved = comandaRepository.save(comanda);
         ComandaDto dto = toDto(saved);
         tiempoReal.comanda(dto);
@@ -380,11 +465,18 @@ public class ComandaServiceImpl implements ComandaService {
         dto.setFechaHora(l.getFechaHora());
         dto.setEntregada(l.getEntregada());
         dto.setResponsable(responsableDe(l));
+        dto.setCurso(l.getCurso());
+        dto.setRetenida(l.getRetenida());
+        dto.setHoraMarcha(l.getHoraMarcha() != null || Boolean.TRUE.equals(l.getRetenida()) ? l.getHoraMarcha() : l.getFechaHora());
         return dto;
     }
 
     /** Hereda el responsable del plato para que el frontend pueda filtrar. */
-    private Responsable responsableDe(LineaComanda l) {
-        return l.getPlato().getResponsable() != null ? l.getPlato().getResponsable() : Responsable.COCINA;
+    private static Responsable responsableDe(LineaComanda l) {
+        return responsableDe(l.getPlato());
+    }
+
+    private static Responsable responsableDe(Plato p) {
+        return p.getResponsable() != null ? p.getResponsable() : Responsable.COCINA;
     }
 }

@@ -170,6 +170,45 @@ class CocinaControllerTest {
     }
 
     @Test
+    void cambiarEstadoLineas_enBloque_pasaLasLineasYElEstado() throws Exception {
+        when(comandaService.cambiarEstadoLineas(eq(1L), any())).thenReturn(comandaDto());
+
+        mockMvc.perform(post("/api/comandas/1/lineas/estado").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lineaIds\":[7,8],\"estado\":\"EN_PREPARACION\"}"))
+                .andExpect(status().isOk());
+
+        verify(comandaService).cambiarEstadoLineas(1L, new com.costasruben.ovellanegra.dto.CambiarEstadoLineasRequest(
+                List.of(7L, 8L), EstadoLinea.EN_PREPARACION));
+    }
+
+    @Test
+    void cambiarEstadoLineas_sinLineas_400() throws Exception {
+        mockMvc.perform(post("/api/comandas/1/lineas/estado").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lineaIds\":[],\"estado\":\"LISTA\"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(comandaService, never()).cambiarEstadoLineas(anyLong(), any());
+    }
+
+    @Test
+    void marchar_pasaElCurso() throws Exception {
+        when(comandaService.marchar(1L, com.costasruben.ovellanegra.enums.Curso.SEGUNDO)).thenReturn(comandaDto());
+
+        mockMvc.perform(post("/api/comandas/1/marchar").param("curso", "SEGUNDO"))
+                .andExpect(status().isOk());
+
+        verify(comandaService).marchar(1L, com.costasruben.ovellanegra.enums.Curso.SEGUNDO);
+    }
+
+    @Test
+    void marchar_cursoInvalido_400() throws Exception {
+        mockMvc.perform(post("/api/comandas/1/marchar").param("curso", "TERCERO"))
+                .andExpect(status().isBadRequest());
+
+        verify(comandaService, never()).marchar(anyLong(), any());
+    }
+
+    @Test
     void anularLinea_devuelveLaComandaO204SiSeQuedaVacia() throws Exception {
         when(comandaService.anularLinea(eq(1L), eq(7L), any())).thenReturn(java.util.Optional.of(comandaDto()));
         mockMvc.perform(post("/api/comandas/1/lineas/7/anular").contentType(MediaType.APPLICATION_JSON)

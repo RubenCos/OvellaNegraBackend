@@ -60,7 +60,7 @@ public class AccesoService {
             while (dispositivoRepository.existsBySerie(prefijo + n)) n++;
             return dispositivoRepository.save(new Dispositivo(req.nombre(), req.tipo(), prefijo + n));
         });
-        String token = jwtService.generarTokenDispositivo(r.getId(), d.getId(), d.getSerie());
+        String token = jwtService.generarTokenDispositivo(r.getId(), d.getId(), d.getSerie(), d.getTipo());
         return new DispositivoRegistradoDto(token, DispositivoDto.of(d), r.getNombre(), r.getSlug());
     }
 
@@ -76,7 +76,7 @@ public class AccesoService {
      */
     @Transactional(noRollbackFor = ResponseStatusException.class)
     public EmpleadoSesionDto entrarConPin(Sesion dispositivo, LoginEmpleadoRequest req) {
-        dispositivoRepository.findById(dispositivo.dispositivoId()).filter(Dispositivo::isActivo)
+        Dispositivo d = dispositivoRepository.findById(dispositivo.dispositivoId()).filter(Dispositivo::isActivo)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Dispositivo dado de baja"));
         Empleado e = empleadoRepository.findById(req.empleadoId()).filter(Empleado::isActivo)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Empleado o PIN incorrectos"));
@@ -100,7 +100,7 @@ public class AccesoService {
         }
         e.setIntentosFallidos(0);
         e.setBloqueadoHasta(null);
-        String token = jwtService.generarTokenEmpleado(dispositivo, e.getId(), e.getNombre(), e.getRol());
+        String token = jwtService.generarTokenEmpleado(dispositivo, d.getTipo(), e.getId(), e.getNombre(), e.getRol());
         return new EmpleadoSesionDto(token, EmpleadoDto.of(e), dispositivo.serie());
     }
 

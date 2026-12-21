@@ -15,4 +15,7 @@ public interface InventarioService {
     Inventario reponer(Long id, BigDecimal cantidad);
     /** Descuenta stock al confirmar una comanda como LISTA */
     void descontarStockPorComanda(Long comandaId);
+
+    /** Descuenta el consumo de estas líneas (media ración, la mitad). */
+    void descontarStock(java.util.List<com.costasruben.ovellanegra.entities.LineaComanda> lineas);
 }

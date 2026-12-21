@@ -1,5 +1,6 @@
 package com.costasruben.ovellanegra.entities;
 
+import com.costasruben.ovellanegra.enums.Curso;
 import com.costasruben.ovellanegra.enums.EstadoLinea;
 import com.costasruben.ovellanegra.enums.TamanoRacion;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
@@ -64,8 +65,27 @@ public class LineaComanda {
     @Builder.Default
     private Boolean entregada = false;
 
+    /** Curso de cocina (1º, 2º, postre); null en lo que prepara la barra. */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 10)
+    private Curso curso;
+
+    /** En espera: cocina la ve pero no la prepara hasta que la sala marcha su curso. */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private Boolean retenida = false;
+
+    /** Cuándo llegó a cocina para prepararse (al enviarse o al marcharse); null mientras está retenida. */
+    private LocalDateTime horaMarcha;
+
+    /** El inventario de esta línea ya se descontó: una línea recuperada y vuelta a despachar no descuenta dos veces. */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private Boolean stockDescontado = false;
+
     @PrePersist
     private void prePersist() {
         if (fechaHora == null) fechaHora = LocalDateTime.now();
+        if (!Boolean.TRUE.equals(retenida) && horaMarcha == null) horaMarcha = fechaHora;
     }
 }
