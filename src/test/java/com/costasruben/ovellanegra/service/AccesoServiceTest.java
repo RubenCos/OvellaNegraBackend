@@ -45,6 +45,7 @@ class AccesoServiceTest {
     @Mock private TenantRunner tenantRunner;
     @Mock private EstadoAccesoCache estadoAcceso;
     @Mock private SerieTicketRepository serieTicketRepository;
+    @Mock private RedService red;
 
     private AccesoService servicio;
     private final Sesion tpv = new Sesion("TPV1", 1L, TipoToken.DISPOSITIVO, 5L, "TPV1", null, null, null);
@@ -52,7 +53,7 @@ class AccesoServiceTest {
     @BeforeEach
     void setUp() {
         servicio = new AccesoService(restauranteRepository, dispositivoRepository, empleadoRepository,
-                passwordEncoder, jwtService, tenantRunner, estadoAcceso, serieTicketRepository, new IntentosPin());
+                passwordEncoder, jwtService, tenantRunner, estadoAcceso, serieTicketRepository, new IntentosPin(), red);
     }
 
     private Restaurante ovella() {

@@ -80,6 +80,16 @@ public class Restaurante {
     @Column(nullable = false, columnDefinition = "boolean default false")
     private boolean demo;
 
+    /** Con lo que cifran entre ellos los equipos del local. Null hasta que el primero la pide. */
+    @Column(length = 44)
+    private String claveRed;
+
+    /** El dispositivo por el que se hablan sin internet, y sus direcciones en la red del local. */
+    private Long puenteId;
+
+    @Column(length = 200)
+    private String puenteDirecciones;
+
     protected Restaurante() {}
 
     public Restaurante(String nombre, String slug, String codigo, String pinHash, boolean inventarioHabilitado) {
@@ -122,6 +132,11 @@ public class Restaurante {
         this.color = color;
     }
 
+    public void cambiarPuente(Long dispositivoId, String direcciones) {
+        this.puenteId = dispositivoId;
+        this.puenteDirecciones = direcciones;
+    }
+
     /** Null en quien no ha elegido nada: Hibernate no crea el objeto si todas sus columnas están vacías. */
     public Diseno getDiseno() { return diseno == null ? Diseno.INICIAL : diseno; }
     public void setDiseno(Diseno diseno) { this.diseno = diseno; }
@@ -132,6 +147,11 @@ public class Restaurante {
     public void setPedidosMesa(boolean pedidosMesa) { this.pedidosMesa = pedidosMesa; }
     public boolean isArqueoCiego() { return arqueoCiego; }
     public void setArqueoCiego(boolean arqueoCiego) { this.arqueoCiego = arqueoCiego; }
+
+    public String getClaveRed() { return claveRed; }
+    public void setClaveRed(String claveRed) { this.claveRed = claveRed; }
+    public Long getPuenteId() { return puenteId; }
+    public String getPuenteDirecciones() { return puenteDirecciones; }
 
     public Long getId() { return id; }
     public String getNombre() { return nombre; }

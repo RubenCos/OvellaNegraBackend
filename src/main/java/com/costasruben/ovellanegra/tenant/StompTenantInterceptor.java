@@ -35,7 +35,7 @@ public class StompTenantInterceptor implements ExecutorChannelInterceptor {
 
     static final String ATTR_RID = "rid";
     static final String ATTR_PUBLICA = "publica";
-    private static final Pattern TOPICO = Pattern.compile("^/topic/(\\d+)/(cocina|sala|carta|pedidos|mesa/\\d+)$");
+    private static final Pattern TOPICO = Pattern.compile("^/topic/(\\d+)/(cocina|sala|carta|pedidos|red|mesa/\\d+)$");
 
     private final JwtService jwtService;
     private final RestauranteRepository restauranteRepository;

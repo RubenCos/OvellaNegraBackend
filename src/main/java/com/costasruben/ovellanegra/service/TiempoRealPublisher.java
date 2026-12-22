@@ -12,10 +12,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.util.Map;
+
 /**
  * Único punto que publica por WebSocket. Todos los tópicos llevan el id del restaurante:
- * /topic/{rid}/cocina, /topic/{rid}/mesa/{mesaId}, /topic/{rid}/carta, /topic/{rid}/sala
- * y /topic/{rid}/pedidos.
+ * /topic/{rid}/cocina, /topic/{rid}/mesa/{mesaId}, /topic/{rid}/carta, /topic/{rid}/sala,
+ * /topic/{rid}/pedidos y /topic/{rid}/red.
  * <p>
  * Dentro de una transacción el aviso sale después del commit: así quien lo recibe y recarga
  * ya ve los datos nuevos, y si la transacción se deshace no se avisa de nada.
@@ -59,6 +61,11 @@ public class TiempoRealPublisher {
     /** Un pedido nuevo desde un móvil, o uno que otro TPV acaba de atender. */
     public void pedido(PedidoMesaDto dto) {
         enviar(base() + "/pedidos", dto);
+    }
+
+    /** Ha cambiado la clave o el puente de la red del local: cada equipo lo pide con su token. La clave no viaja por aquí. */
+    public void red() {
+        enviar(base() + "/red", Map.of());
     }
 
     private static String base() {

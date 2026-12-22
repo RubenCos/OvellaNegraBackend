@@ -56,6 +56,7 @@ class SeguridadIntegracionTest {
     @Autowired private ZonaRepository zonaRepository;
     @Autowired private SerieTicketRepository serieTicketRepository;
     @Autowired private OperacionIdempotenteRepository operacionRepository;
+    @Autowired private com.costasruben.ovellanegra.tenant.TenantRunner tenantRunner;
 
     private Restaurante r;
     private String admin, dispositivo;
@@ -160,6 +161,74 @@ class SeguridadIntegracionTest {
         mockMvc.perform(get("/api/zonas").header("Origin", "http://malo.example"))
                 .andExpect(status().isForbidden())
                 .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+    }
+
+    private String registrar(String nombre, String tipo) throws Exception {
+        return leer(mockMvc.perform(json(post("/api/auth/dispositivo"), null, "{\"codigo\":\"" + r.getCodigo()
+                + "\",\"pin\":\"9999\",\"nombre\":\"" + nombre + "\",\"tipo\":\"" + tipo + "\"}")).andExpect(status().isCreated()).andReturn(), "$.token");
+    }
+
+    private static final String PUENTE = "{\"activo\":true,\"direcciones\":[\"192.168.1.20\",\"10.0.0.4\"]}";
+
+    @Test
+    void red_todosLosEquiposDelLocalCompartenClave_yElEncargadoEligeElPuente() throws Exception {
+        String cocina = registrar("Cocina", "COCINA");
+        String clave = leer(mockMvc.perform(json(get("/api/dispositivo/red"), dispositivo, null))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.serie").value("TPV1")).andExpect(jsonPath("$.nombre").value("Barra"))
+                .andExpect(jsonPath("$.puente").doesNotExist()).andReturn(), "$.clave");
+        assertThat(java.util.Base64.getDecoder().decode(clave)).hasSize(32);
+
+        mockMvc.perform(json(put("/api/red/puente"), entrar(encargadoId, "1234"), PUENTE)).andExpect(status().isOk());
+        mockMvc.perform(json(get("/api/dispositivo/red"), cocina, null)).andExpect(jsonPath("$.clave").value(clave))
+                .andExpect(jsonPath("$.tipo").value("COCINA")).andExpect(jsonPath("$.puente.serie").value("TPV1"))
+                .andExpect(jsonPath("$.puente.direcciones[1]").value("10.0.0.4"));
+
+        // El router le cambia la dirección: lo dice él, y solo él.
+        String otra = "{\"activo\":true,\"direcciones\":[\"192.168.1.77\"]}";
+        mockMvc.perform(json(put("/api/dispositivo/red"), dispositivo, otra)).andExpect(status().isOk());
+        mockMvc.perform(json(put("/api/dispositivo/red"), cocina, PUENTE)).andExpect(status().isBadRequest());
+        mockMvc.perform(json(get("/api/dispositivo/red"), cocina, null)).andExpect(jsonPath("$.puente.direcciones[0]").value("192.168.1.77"));
+
+        mockMvc.perform(json(put("/api/red/puente"), entrar(encargadoId, "1234"), "{\"activo\":false,\"direcciones\":[]}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.puente").doesNotExist());
+    }
+
+    @Test
+    void red_alDarDeBajaUnEquipoCambiaLaClave_yOtroRestauranteTieneLaSuya() throws Exception {
+        String cocina = registrar("Cocina", "COCINA");
+        String antes = leer(mockMvc.perform(json(get("/api/dispositivo/red"), cocina, null)).andReturn(), "$.clave");
+        mockMvc.perform(json(put("/api/red/puente"), entrar(encargadoId, "1234"), PUENTE)).andExpect(status().isOk());
+        Long tpv = enRestaurante(() -> dispositivoRepository.findAllByOrderByFechaAltaAsc().getFirst().getId());
+
+        mockMvc.perform(json(patch("/api/dispositivos/" + tpv + "?activo=false"), admin, null)).andExpect(status().isOk());
+        String despues = leer(mockMvc.perform(json(get("/api/dispositivo/red"), cocina, null))
+                .andExpect(jsonPath("$.puente").doesNotExist()).andReturn(), "$.clave");
+        assertThat(despues).isNotEqualTo(antes);
+        mockMvc.perform(json(get("/api/dispositivo/red"), dispositivo, null)).andExpect(status().isUnauthorized());
+        // Volver a apagarlo no es otra baja.
+        mockMvc.perform(json(patch("/api/dispositivos/" + tpv + "?activo=false"), admin, null)).andExpect(status().isOk());
+        mockMvc.perform(json(get("/api/dispositivo/red"), cocina, null)).andExpect(jsonPath("$.clave").value(despues));
+
+        Restaurante otro = restauranteRepository.save(new Restaurante("Otro", r.getSlug() + "b", r.getCodigo() + "B", passwordEncoder.encode("9999"), false));
+        try {
+            String suyo = leer(mockMvc.perform(json(post("/api/auth/dispositivo"), null, "{\"codigo\":\"" + otro.getCodigo()
+                    + "\",\"pin\":\"9999\",\"nombre\":\"TPV\",\"tipo\":\"TPV\"}")).andReturn(), "$.token");
+            assertThat(leer(mockMvc.perform(json(get("/api/dispositivo/red"), suyo, null)).andReturn(), "$.clave")).isNotIn(antes, despues);
+        } finally {
+            tenantRunner.enTenant(otro.getId(), () -> { dispositivoRepository.deleteAll(); return null; });
+            restauranteRepository.delete(restauranteRepository.findById(otro.getId()).orElseThrow());
+        }
+    }
+
+    @Test
+    void red_niElDuenoNiUnCamareroNiUnaDireccionRara() throws Exception {
+        mockMvc.perform(json(get("/api/dispositivo/red"), admin, null)).andExpect(status().isForbidden());
+        mockMvc.perform(json(get("/api/dispositivo/red"), entrar(camareroId, "1234"), null)).andExpect(status().isForbidden());
+        mockMvc.perform(json(put("/api/red/puente"), entrar(camareroId, "1234"), PUENTE)).andExpect(status().isForbidden());
+        mockMvc.perform(json(put("/api/red/puente"), admin, PUENTE)).andExpect(status().isForbidden());
+        for (String mala : new String[]{"evil.com", "192.168.1.300", "1.2.3", "1.2.3.4.", "1.2.3.4,5.6.7.8"})
+            mockMvc.perform(json(put("/api/red/puente"), entrar(encargadoId, "1234"), "{\"activo\":true,\"direcciones\":[\"" + mala + "\"]}"))
+                    .andExpect(status().isBadRequest());
     }
 
     @Test

@@ -61,6 +61,8 @@ public class SecurityConfig {
                         // Un dispositivo sin nadie dentro solo puede mostrar quién entra y validar el PIN.
                         .requestMatchers("/api/auth/empleado", "/api/dispositivo/**").hasRole("DISPOSITIVO")
                         .requestMatchers("/api/empleados/**", "/api/dispositivos/**", "/api/informes/**", "/api/proveedores/**").hasRole("ADMIN")
+                        // Qué TPV hace de puente se decide en el propio TPV: la petición tiene que venir de un dispositivo.
+                        .requestMatchers("/api/red/**").hasRole("ENCARGADO")
                         .requestMatchers("/api/mesas/qr", "/api/mesas/*/qr").hasRole("ADMIN")
                         // Las mesas las pone el dueño en el plano, y su estado lo llevan las comandas y el cobro: en la sala nadie lo toca a mano.
                         .requestMatchers(HttpMethod.POST, "/api/mesas").hasRole("ADMIN")

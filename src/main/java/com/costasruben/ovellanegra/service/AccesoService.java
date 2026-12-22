@@ -43,11 +43,12 @@ public class AccesoService {
     private final EstadoAccesoCache estadoAcceso;
     private final SerieTicketRepository serieTicketRepository;
     private final IntentosPin intentos;
+    private final RedService red;
 
     public AccesoService(RestauranteRepository restauranteRepository, DispositivoRepository dispositivoRepository,
                          EmpleadoRepository empleadoRepository, PasswordEncoder passwordEncoder,
                          JwtService jwtService, TenantRunner tenantRunner, EstadoAccesoCache estadoAcceso,
-                         SerieTicketRepository serieTicketRepository, IntentosPin intentos) {
+                         SerieTicketRepository serieTicketRepository, IntentosPin intentos, RedService red) {
         this.restauranteRepository = restauranteRepository;
         this.dispositivoRepository = dispositivoRepository;
         this.empleadoRepository = empleadoRepository;
@@ -57,6 +58,7 @@ public class AccesoService {
         this.estadoAcceso = estadoAcceso;
         this.serieTicketRepository = serieTicketRepository;
         this.intentos = intentos;
+        this.red = red;
     }
 
     /** El restaurante activo con ese código, si el PIN es el suyo; 423 si se ha fallado demasiado. */
@@ -179,6 +181,7 @@ public class AccesoService {
     public DispositivoDto activarDispositivo(Long id, boolean activo) {
         Dispositivo d = dispositivoRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Dispositivo no encontrado: " + id));
+        if (d.isActivo() && !activo) red.alDarDeBaja(id);
         d.setActivo(activo);
         estadoAcceso.invalidarDispositivo(id);
         return DispositivoDto.of(d);
