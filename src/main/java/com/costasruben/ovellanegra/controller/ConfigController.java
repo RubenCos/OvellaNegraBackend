@@ -60,7 +60,7 @@ public class ConfigController {
         return new DatosFiscalesDto(r.getNif(), r.getRazonSocial(), r.getDomicilio(), urlQr, r.isDemo());
     }
 
-    /** GET /api/config/marca — nombre, logo y color. También un dispositivo sin nadie dentro. */
+    /** GET /api/config/marca — nombre, logo, color y diseño. También un dispositivo sin nadie dentro. */
     @GetMapping("/marca")
     public MarcaDto marca() {
         return marcaService.obtener();

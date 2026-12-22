@@ -461,6 +461,42 @@ class SeguridadIntegracionTest {
     }
 
     @Test
+    void diseno_loCambiaElDueno_loVeLaCarta_yNoAdmiteEnlacesNiImagenesDeFuera() throws Exception {
+        String url = "/api/config/marca";
+        String publica = "/api/public/" + r.getSlug() + "/marca";
+        // Un restaurante de antes, sin nada elegido, tiene el tema de siempre.
+        mockMvc.perform(get(publica)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.diseno.tema").value("CLASICO")).andExpect(jsonPath("$.diseno.estiloPlatos").value("LISTA"))
+                .andExpect(jsonPath("$.diseno.letra").isEmpty());
+
+        String portada = "/uploads/" + r.getId() + "/portadas/sala-1234abcd.jpg";
+        String diseno = "{\"tema\":\"NOCHE\",\"colorFondo\":\"#101820\",\"letra\":\"LIBRO\",\"portadaUrl\":\"" + portada + "\",\"estiloPlatos\":\"TARJETAS\","
+                + "\"bienvenida\":\" Cocina de mercado \",\"telefono\":\"981 00 00 00\",\"web\":\"https://casapepe.example\",\"instagram\":\"casa.pepe_\","
+                + "\"textoCartel\":\"Pide desde aquí\",\"pieTicket\":\"¡Gracias!\\nWifi: casapepe\"}";
+        mockMvc.perform(json(patch(url), entrar(camareroId, "1234"), "{\"nombre\":\"X\",\"diseno\":" + diseno + "}")).andExpect(status().isForbidden());
+        mockMvc.perform(json(patch(url), admin, "{\"nombre\":\"Casa Pepe\",\"diseno\":" + diseno + "}")).andExpect(status().isOk());
+        // Quien solo manda el nombre no borra el diseño.
+        mockMvc.perform(json(patch(url), admin, "{\"nombre\":\"Casa Pepa\"}")).andExpect(status().isOk());
+        mockMvc.perform(get(publica)).andExpect(jsonPath("$.nombre").value("Casa Pepa"))
+                .andExpect(jsonPath("$.diseno.tema").value("NOCHE")).andExpect(jsonPath("$.diseno.colorFondo").value("#101820"))
+                .andExpect(jsonPath("$.diseno.letra").value("LIBRO")).andExpect(jsonPath("$.diseno.portadaUrl").value(portada))
+                .andExpect(jsonPath("$.diseno.estiloPlatos").value("TARJETAS")).andExpect(jsonPath("$.diseno.bienvenida").value("Cocina de mercado"))
+                .andExpect(jsonPath("$.diseno.telefono").value("981 00 00 00")).andExpect(jsonPath("$.diseno.web").value("https://casapepe.example"))
+                .andExpect(jsonPath("$.diseno.instagram").value("casa.pepe_")).andExpect(jsonPath("$.diseno.textoCartel").value("Pide desde aquí"))
+                .andExpect(jsonPath("$.diseno.pieTicket").value("¡Gracias!\nWifi: casapepe"));
+
+        for (String malo : java.util.List.of("\"tema\":\"OTRO\"", "\"colorFondo\":\"red;x\"", "\"web\":\"javascript:alert(1)\"", "\"web\":\"https://x.example/ y\"",
+                "\"instagram\":\"pepe/../x\"", "\"telefono\":\"llama\"", "\"pieTicket\":\"1\\n2\\n3\\n4\\n5\"", "\"bienvenida\":\"" + "a".repeat(161) + "\"",
+                "\"portadaUrl\":\"/uploads/1/portadas/ajena.png\"", "\"portadaUrl\":\"https://otro.example/p.png\""))
+            mockMvc.perform(json(patch(url), admin, "{\"nombre\":\"Casa Pepa\",\"diseno\":{" + malo + "}}")).andExpect(status().isBadRequest());
+        // Nada de lo rechazado ha tocado lo guardado, y vacío vuelve al de siempre.
+        mockMvc.perform(get(publica)).andExpect(jsonPath("$.diseno.tema").value("NOCHE"));
+        mockMvc.perform(json(patch(url), admin, "{\"nombre\":\"Casa Pepa\",\"diseno\":{}}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.diseno.tema").value("CLASICO")).andExpect(jsonPath("$.diseno.portadaUrl").isEmpty());
+        r = restauranteRepository.findById(r.getId()).orElseThrow();
+    }
+
+    @Test
     void qrDeLasMesas_soloElDueno_estable_yRenovable() throws Exception {
         String camarero = entrar(camareroId, "1234");
         mockMvc.perform(json(get("/api/mesas/qr"), camarero, null)).andExpect(status().isForbidden());

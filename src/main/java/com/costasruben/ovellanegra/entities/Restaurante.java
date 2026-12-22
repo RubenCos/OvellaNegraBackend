@@ -65,6 +65,9 @@ public class Restaurante {
     @Column(length = 7)
     private String color;
 
+    @Embedded
+    private Diseno diseno;
+
     /** Los clientes pueden pedir con el QR de su mesa. Lo activa el dueño. */
     @Column(nullable = false, columnDefinition = "boolean default false")
     private boolean pedidosMesa;
@@ -115,6 +118,9 @@ public class Restaurante {
         this.color = color;
     }
 
+    /** Null en quien no ha elegido nada: Hibernate no crea el objeto si todas sus columnas están vacías. */
+    public Diseno getDiseno() { return diseno == null ? Diseno.INICIAL : diseno; }
+    public void setDiseno(Diseno diseno) { this.diseno = diseno; }
     public void cambiarPin(String pinHash) { this.pinHash = pinHash; }
     public boolean isPedidosMesa() { return pedidosMesa; }
     public void setPedidosMesa(boolean pedidosMesa) { this.pedidosMesa = pedidosMesa; }

@@ -22,12 +22,12 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class MediaController {
 
-    private static final Set<String> TIPOS_PERMITIDOS = Set.of("platos", "ingredientes", "logos", "planos");
+    private static final Set<String> TIPOS_PERMITIDOS = Set.of("platos", "ingredientes", "logos", "planos", "portadas");
 
     @Value("${app.upload-dir:uploads}")
     private String uploadDir;
 
-    /** POST /api/media/{tipo} (multipart, campo "file") — tipo: platos | ingredientes | logos | planos */
+    /** POST /api/media/{tipo} (multipart, campo "file") — tipo: platos | ingredientes | logos | planos | portadas */
     @PostMapping("/{tipo}")
     public Map<String, String> subir(@PathVariable String tipo, @RequestParam("file") MultipartFile file) {
         if (!TIPOS_PERMITIDOS.contains(tipo)) {

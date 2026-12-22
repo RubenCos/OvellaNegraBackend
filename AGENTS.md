@@ -45,6 +45,7 @@ Paquete base: `com.costasruben.ovellanegra`.
 ### Imágenes
 - `/uploads` es público. `MediaController` decide la extensión por el contenido; no aceptes más tipos sin pensar en qué ejecuta el navegador.
 - Una URL de imagen que venga del cliente y se enseñe en público pasa por `Imagenes.propia`.
+- El diseño del local (`Diseno`, dentro de `Restaurante`) lo ve cualquiera que abra la carta: lo que acabe en un enlace o en un estilo se valida en `DisenoDto`. Un tema o una letra nuevos son un valor del enum aquí y su definición en `packages/ui/src/temas.ts` del frontend.
 - El código del QR de una mesa (`Mesa.codigoQr`) solo lo ve el dueño: no va en `MesaDto`.
 
 ### Bloqueos
