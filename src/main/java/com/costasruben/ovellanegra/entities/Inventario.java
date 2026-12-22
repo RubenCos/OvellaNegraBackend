@@ -37,4 +37,7 @@ public class Inventario {
     private BigDecimal stockMinimo;
 
     private String imagenUrl;
+
+    /** A quién se le compra; null si no se ha dicho. */
+    private Long proveedorId;
 }

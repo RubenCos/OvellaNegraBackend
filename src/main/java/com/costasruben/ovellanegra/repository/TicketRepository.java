@@ -14,6 +14,8 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
 
     List<Ticket> findByNumeroIsNotNullAndFechaExpedicionOrderByIdDesc(LocalDate dia);
 
+    List<Ticket> findByNumeroIsNotNullAndFechaExpedicionBetweenOrderByFechaExpedicionAscIdAsc(LocalDate desde, LocalDate hasta);
+
     List<Ticket> findByTicketRectificadoIdOrderByIdAsc(Long ticketOriginalId);
 
     /** Completas en vigor que salieron de esas facturas. */

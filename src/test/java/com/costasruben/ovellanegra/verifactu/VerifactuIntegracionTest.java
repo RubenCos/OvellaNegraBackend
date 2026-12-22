@@ -375,6 +375,71 @@ class VerifactuIntegracionTest {
         mockMvc.perform(json(get("/api/caja/responsables"), camarero, null)).andExpect(status().isForbidden());
     }
 
+    private String csv() throws Exception {
+        String hoy = LocalDate.now(VerifactuService.ZONA).toString();
+        return mockMvc.perform(json(get("/api/informes/facturas.csv?desde=" + hoy + "&hasta=" + hoy), admin, null)).andExpect(status().isOk())
+                .andExpect(header().string("Content-Disposition", "attachment; filename=\"facturas-" + hoy + "-a-" + hoy + ".csv\""))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** Lo que sumaría la gestoría: la columna del total de las filas que cuentan. Un «;» entre comillas no separa. */
+    private static BigDecimal sumaCsv(String csv) {
+        return csv.lines().skip(1).map(l -> l.split(";(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)", -1)).filter(c -> c[11].equals("Sí"))
+                .map(c -> new BigDecimal(c[8].replace(',', '.'))).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private void assertVentasHoy(String total, int ventas) throws Exception {
+        String hoy = LocalDate.now(VerifactuService.ZONA).toString();
+        MvcResult informe = mockMvc.perform(json(get("/api/informes/ventas?desde=" + hoy + "&hasta=" + hoy), admin, null))
+                .andExpect(jsonPath("$.ventas").value(ventas)).andReturn();
+        assertImporte(informe, "$.total", total);
+        assertThat(sumaCsv(csv())).isEqualByComparingTo(total);
+        assertImporte(mockMvc.perform(json(get("/api/informes/resumen"), admin, null)).andReturn(), "$.hoy.total", total);
+    }
+
+    @Test
+    void informes_cadaVentaCuentaUnaVez_conCanjesCorreccionesDevolucionesYAnulaciones() throws Exception {
+        String una = cobrarMesa(1);
+        assertVentasHoy("24.20", 1);
+        // Canjeada por una completa: es la misma venta.
+        String f3 = leer(mockMvc.perform(json(post("/api/cobro/tickets/" + una + "/completa"), camarero,
+                conCliente(cliente("NIF", "b-12345674", null).replace("Cliente SL", "=1+1;SL")))).andReturn(), "$.id");
+        assertVentasHoy("24.20", 1);
+        assertThat(csv()).startsWith("\uFEFFNúmero;Fecha;").contains("Canjeada por TPV1F-000001;Sí").contains("Sustituye a TPV1-000001;No")
+                .contains(";22,00;10,00;2,20;24,20;TARJETA;").contains("\"'=1+1;SL\""); // el nombre no se ejecuta como fórmula
+
+        // Una completa al cobrar, corregida: la primera queda anulada y cuenta la nueva.
+        pedir(2, 1);
+        String f1 = leer(mockMvc.perform(json(post("/api/cobro/pagar"), camarero, "{\"mesaNumero\":2,\"metodoPago\":\"TARJETA\",\"importe\":11,\"cliente\":" + CLIENTE + "}")).andReturn(), "$.id");
+        mockMvc.perform(json(post("/api/cobro/tickets/" + f1 + "/cliente"), encargado, conCliente(cliente("NIF", "12345678Z", null)))).andExpect(status().isCreated());
+        assertVentasHoy("35.20", 2);
+        // Una devolución resta y no es una venta; una anulada no cuenta.
+        String linea = leer(mockMvc.perform(json(get("/api/cobro/tickets/" + f3), encargado, null)).andReturn(), "$.lineas[?(@.platoNombre=='Raxo')].lineaId").replaceAll("[\\[\\]]", "");
+        mockMvc.perform(json(post("/api/cobro/tickets/" + f3 + "/devolucion"), encargado,
+                "{\"metodoPago\":\"EFECTIVO\",\"lineas\":[{\"lineaId\":" + linea + ",\"cantidad\":1}]}")).andExpect(status().isCreated());
+        assertVentasHoy("24.20", 2);
+        String prueba = cobrarMesa(1);
+        mockMvc.perform(json(post("/api/cobro/tickets/" + prueba + "/anular"), encargado, "{\"motivo\":\"Prueba\",\"metodoPago\":\"TARJETA\"}")).andExpect(status().isOk());
+        assertVentasHoy("24.20", 2);
+
+        MvcResult resumen = mockMvc.perform(json(get("/api/informes/resumen"), admin, null))
+                .andExpect(jsonPath("$.semana.length()").value(7)).andExpect(jsonPath("$.masVendidos[0].nombre").value("Raxo"))
+                .andExpect(jsonPath("$.masVendidos[0].unidades").value(3)).andExpect(jsonPath("$.mesasAbiertas").value(0))
+                .andExpect(jsonPath("$.ultimoCierre").isEmpty()).andReturn();
+        assertImporte(resumen, "$.mismoDiaSemanaPasada.total", "0");
+    }
+
+    @Test
+    void informes_soloElDueno_yConUnPeriodoRazonable() throws Exception {
+        for (String ruta : List.of("resumen", "ventas?desde=2026-01-01&hasta=2026-01-31", "facturas.csv?desde=2026-01-01&hasta=2026-01-31"))
+            mockMvc.perform(json(get("/api/informes/" + ruta), encargado, null)).andExpect(status().isForbidden());
+        mockMvc.perform(json(get("/api/informes/ventas?desde=2026-02-01&hasta=2026-01-01"), admin, null)).andExpect(status().isBadRequest());
+        mockMvc.perform(json(get("/api/informes/ventas?desde=2020-01-01&hasta=2026-01-01"), admin, null)).andExpect(status().isBadRequest());
+        mockMvc.perform(json(get("/api/informes/ventas?desde=ayer&hasta=2026-01-01"), admin, null)).andExpect(status().isBadRequest());
+        mockMvc.perform(json(get("/api/informes/ventas?desde=2026-02-01&hasta=2026-02-28"), admin, null)).andExpect(jsonPath("$.dias.length()").value(28))
+                .andExpect(jsonPath("$.ventas").value(0));
+    }
+
     @Test
     void dosCobrosALaVez_formanUnaSolaCadena() throws Exception {
         String[] comandas = new String[2];

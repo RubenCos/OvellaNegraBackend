@@ -60,7 +60,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/plataforma/**").hasRole("PLATAFORMA")
                         // Un dispositivo sin nadie dentro solo puede mostrar quién entra y validar el PIN.
                         .requestMatchers("/api/auth/empleado", "/api/dispositivo/**").hasRole("DISPOSITIVO")
-                        .requestMatchers("/api/empleados/**", "/api/dispositivos/**").hasRole("ADMIN")
+                        .requestMatchers("/api/empleados/**", "/api/dispositivos/**", "/api/informes/**", "/api/proveedores/**").hasRole("ADMIN")
                         .requestMatchers("/api/mesas/qr", "/api/mesas/*/qr").hasRole("ADMIN")
                         // El nombre y el logo se ven antes de meter el PIN.
                         .requestMatchers(HttpMethod.GET, "/api/config/marca").hasAnyRole("ADMIN", "EMPLEADO", "DISPOSITIVO")

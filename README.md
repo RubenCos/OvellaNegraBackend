@@ -6,8 +6,8 @@
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.0-brightgreen?logo=springboot)](#)
 [![MySQL](https://img.shields.io/badge/MySQL-8-4479A1?logo=mysql&logoColor=white)](#)
 [![WebSocket](https://img.shields.io/badge/WebSocket-STOMP%2FSockJS-blue)](#)
-[![Tests](https://img.shields.io/badge/tests-400-success)](#testing)
-[![Version](https://img.shields.io/badge/version-1.0.13-informational)](#)
+[![Tests](https://img.shields.io/badge/tests-406-success)](#testing)
+[![Version](https://img.shields.io/badge/version-1.0.14-informational)](#)
 
 ---
 
@@ -203,7 +203,7 @@ Configuración (`env.properties`, nunca en el repositorio):
 | `verifactu_certificado_ruta` / `verifactu_certificado_contrasena` | Certificado cualificado del SaaS (PKCS12) |
 | `verifactu_productor_nif` / `verifactu_productor_nombre` | Productor del sistema informático, en cada registro |
 
-Pendiente: la declaración responsable del productor y el envío real con el certificado. Al actualizar desde 1.0.7, `src/main/resources/db/migracion-1.0.8.sql` rellena los tickets que ya existían, y desde 1.0.8, `migracion-1.0.9.sql` los registros. La 1.0.12 lleva `migracion-1.0.12.sql`, sin la que no se puede guardar un menú. La 1.0.10 no lleva script, pero los precios pasan a leerse con el IVA dentro: hay que revisarlos en la carta y actualizar a la vez el backend y los TPV, sin mesas abiertas ni cobros por subir.
+Pendiente: la declaración responsable del productor y el envío real con el certificado. Al actualizar desde 1.0.7, `src/main/resources/db/migracion-1.0.8.sql` rellena los tickets que ya existían, y desde 1.0.8, `migracion-1.0.9.sql` los registros. La 1.0.12 lleva `migracion-1.0.12.sql`, que asegura el cambio de tipo de `platos.categoria`. La 1.0.10 no lleva script, pero los precios pasan a leerse con el IVA dentro: hay que revisarlos en la carta y actualizar a la vez el backend y los TPV, sin mesas abiertas ni cobros por subir.
 
 ## OpenAPI
 
@@ -246,6 +246,18 @@ El operador del SaaS entra con `POST /api/plataforma/login {usuario, password}` 
 | Frontend | En diseño: React + TypeScript; TPV instalable con Tauri (Android y Windows) y que funciona sin conexión |
 | Despliegue | Local (MySQL 8); pendiente de nuevo hosting |
 
+## Informes y compras
+
+**Informes** (`/api/informes`, solo ADMIN). Cuentan **facturas por el día de su expedición**, que es lo que se declara; la caja cuenta cobros por la hora en que llegan, así que un día suelto puede no coincidir.
+- `GET /resumen`: hoy y el mismo día de la semana pasada, los últimos 7 días, los 5 platos más vendidos, las mesas abiertas y el último Z con su descuadre.
+- `GET /ventas?desde=&hasta=`: base, IVA, total y número de ventas del periodo y de cada día. Como mucho, 400 días.
+- `GET /facturas.csv?desde=&hasta=`: todas las facturas para la gestoría, con «;» y coma decimal para abrirlo en Excel. Salen también las anuladas y las canjeadas; la última columna dice cuáles cuentan.
+- Una simplificada canjeada por una completa (F3) es una sola venta: suma la simplificada. Una anulada no suma, y una rectificativa resta.
+
+**Compras** (ADMIN, con el módulo de inventario):
+- `/api/proveedores`: contactos. Cada ingrediente puede llevar su `proveedorId`; al borrar el proveedor, se queda sin él.
+- `POST /api/inventario/entradas {lineas: [{id, cantidad}]}`: repone varios ingredientes en una operación. Si uno falla, no entra ninguno.
+
 ## Diseño destacado: módulo opcional por restaurante
 
 - El flag `inventarioHabilitado` vive en cada restaurante. Un `@ModelAttribute` en los controllers de inventario consulta `ModuloInventarioGuard` antes de cada endpoint y responde **403** si el restaurante no lo tiene contratado.
@@ -255,7 +267,7 @@ El operador del SaaS entra con `POST /api/plataforma/login {usuario, password}` 
 
 ## Testing
 
-400 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, el arqueo ciego, la numeración de los Z por restaurante, la anulación de platos por rol, la cuenta a partes iguales, cuatro TPV sacando la cuenta a la vez (un solo ticket), el circuito de cocina (cursos, empezar, despachar, servir y marchar), la idempotencia y la numeración de tickets, el cobro sin conexión reenviado, el CORS en los 401 y 403, `PlataformaIntegracionTest` que suspender o revocar corta los tokens ya emitidos, y `VerifactuIntegracionTest` el cobro con su registro, las devoluciones parcial y total con sus rectificativas y la caja, los descuentos y la mesa invitada, dos cobros a la vez formando una sola cadena, la factura completa, el canje, la corrección, las anulaciones y el reenvío de un rechazado contra el simulador. La huella se prueba con los ejemplos oficiales de la AEAT y el XML de los envíos se valida con sus XSD (`src/test/resources/verifactu`), también en `SimuladorAeat`, el servicio SOAP de pruebas con el que se prueba el envío: recuerda qué facturas tiene y rechaza las combinaciones que la AEAT no admite. Cobertura deliberada de casos positivos y negativos.
+406 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, el arqueo ciego, la numeración de los Z por restaurante, la anulación de platos por rol, la cuenta a partes iguales, cuatro TPV sacando la cuenta a la vez (un solo ticket), el circuito de cocina (cursos, empezar, despachar, servir y marchar), la idempotencia y la numeración de tickets, el cobro sin conexión reenviado, el CORS en los 401 y 403, `PlataformaIntegracionTest` que suspender o revocar corta los tokens ya emitidos, y `VerifactuIntegracionTest` el cobro con su registro, las devoluciones parcial y total con sus rectificativas y la caja, los descuentos y la mesa invitada, dos cobros a la vez formando una sola cadena, la factura completa, el canje, la corrección, las anulaciones y el reenvío de un rechazado contra el simulador, y que en los informes y en el CSV cada venta suma una sola vez. La huella se prueba con los ejemplos oficiales de la AEAT y el XML de los envíos se valida con sus XSD (`src/test/resources/verifactu`), también en `SimuladorAeat`, el servicio SOAP de pruebas con el que se prueba el envío: recuerda qué facturas tiene y rechaza las combinaciones que la AEAT no admite. Cobertura deliberada de casos positivos y negativos.
 
 Requiere un MySQL local con la base `restaurante_db` y las credenciales en `env.properties`.
 
@@ -267,9 +279,9 @@ Requiere un MySQL local con la base `restaurante_db` y las credenciales en `env.
 
 ```
 src/main/java/com/costasruben/…/
-├── controller/     14 controllers REST + endpoints STOMP (comandas, carta, mesas, cobro, caja, inventario...)
+├── controller/     19 controllers REST + endpoints STOMP (comandas, carta, mesas, cobro, caja, inventario...)
 ├── service/        Lógica de negocio, con interfaz + impl por dominio
-├── entities/        20 entidades JPA (Plato, Comanda, LineaComanda, Mesa, Inventario, PlatoIngrediente...)
+├── entities/        25 entidades JPA (Plato, Comanda, LineaComanda, Mesa, Inventario, PlatoIngrediente...)
 ├── dto/             DTOs de entrada/salida, desacoplados de las entidades
 ├── repository/      Spring Data JPA, con queries JOIN FETCH donde importa el rendimiento
 ├── security/         JWT + filtro de autenticación

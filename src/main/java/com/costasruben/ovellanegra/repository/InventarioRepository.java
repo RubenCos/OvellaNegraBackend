@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Optional;
 
 public interface InventarioRepository extends JpaRepository<Inventario, Long> {
+    java.util.List<Inventario> findByProveedorId(Long proveedorId);
     Optional<Inventario> findByNombreIngrediente(String nombre);
 
     /** Ingredientes con stock por debajo del mínimo */

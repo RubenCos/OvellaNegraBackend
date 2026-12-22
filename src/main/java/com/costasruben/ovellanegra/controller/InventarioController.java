@@ -1,9 +1,11 @@
 package com.costasruben.ovellanegra.controller;
 
 
+import com.costasruben.ovellanegra.dto.EntradaMercanciaRequest;
 import com.costasruben.ovellanegra.entities.Inventario;
 import com.costasruben.ovellanegra.service.InventarioService;
 import com.costasruben.ovellanegra.tenant.ModuloInventarioGuard;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -52,6 +54,12 @@ public class InventarioController {
     @PutMapping("/{id}")
     public Inventario actualizar(@PathVariable Long id, @RequestBody Inventario inventario) {
         return inventarioService.actualizar(id, inventario);
+    }
+
+    /** POST /api/inventario/entradas — repone varios ingredientes de una vez. */
+    @PostMapping("/entradas")
+    public List<Inventario> entrada(@Valid @RequestBody EntradaMercanciaRequest request) {
+        return inventarioService.entrada(request.lineas());
     }
 
     @DeleteMapping("/{id}")

@@ -1,6 +1,7 @@
 package com.costasruben.ovellanegra.service.impl;
 
 
+import com.costasruben.ovellanegra.dto.EntradaMercanciaRequest;
 import com.costasruben.ovellanegra.enums.TamanoRacion;
 import com.costasruben.ovellanegra.service.InventarioService;
 import jakarta.persistence.EntityNotFoundException;
@@ -24,6 +25,7 @@ public class InventarioServiceImpl implements InventarioService {
     private final InventarioRepository       inventarioRepository;
     private final ComandaRepository          comandaRepository;
     private final PlatoIngredienteRepository platoIngredienteRepository;
+    private final ProveedorRepository        proveedorRepository;
 
     @Override
     public List<Inventario> listarTodo() { return inventarioRepository.findAll(); }
@@ -38,7 +40,12 @@ public class InventarioServiceImpl implements InventarioService {
     }
 
     @Override @Transactional
-    public Inventario crear(Inventario inventario) { return inventarioRepository.save(inventario); }
+    public Inventario crear(Inventario inventario) {
+        // Sin mínimo no hay aviso de stock bajo, pero la columna no admite null.
+        if (inventario.getStockMinimo() == null) inventario.setStockMinimo(BigDecimal.ZERO);
+        exigirProveedor(inventario.getProveedorId());
+        return inventarioRepository.save(inventario);
+    }
 
     @Override @Transactional
     public Inventario actualizar(Long id, Inventario datos) {
@@ -46,7 +53,9 @@ public class InventarioServiceImpl implements InventarioService {
         inv.setNombreIngrediente(datos.getNombreIngrediente());
         inv.setCantidad(datos.getCantidad());
         inv.setUnidad(datos.getUnidad());
-        inv.setStockMinimo(datos.getStockMinimo());
+        inv.setStockMinimo(datos.getStockMinimo() == null ? BigDecimal.ZERO : datos.getStockMinimo());
+        exigirProveedor(datos.getProveedorId());
+        inv.setProveedorId(datos.getProveedorId());
         inv.setImagenUrl(datos.getImagenUrl());
         return inventarioRepository.save(inv);
     }
@@ -65,6 +74,16 @@ public class InventarioServiceImpl implements InventarioService {
         log.info("Reposición '{}': +{} {} → total {}",
                 inv.getNombreIngrediente(), cantidad, inv.getUnidad(), inv.getCantidad());
         return inventarioRepository.save(inv);
+    }
+
+    @Override @Transactional
+    public List<Inventario> entrada(List<EntradaMercanciaRequest.Entrada> lineas) {
+        return lineas.stream().map(l -> reponer(l.id(), l.cantidad())).toList();
+    }
+
+    private void exigirProveedor(Long id) {
+        if (id != null && !proveedorRepository.existsById(id))
+            throw new EntityNotFoundException("Proveedor no encontrado: " + id);
     }
 
     /**

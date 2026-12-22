@@ -62,6 +62,7 @@ Paquete base: `com.costasruben.ovellanegra`.
 - Cada tipo de factura lleva su serie: `TPV1` simplificadas, `TPV1F` completas y `...R` sus rectificativas.
 - Los `RegistroFacturacion` no se borran, y su huella y su XML no se tocan: cada uno enlaza con el anterior y cambiar uno rompe la cadena. Lo que la AEAT rechaza se corrige con un registro nuevo (`VerifactuService.reenviar`).
 - El formato de la huella y del XML lo fija la AEAT. `VerifactuXmlTest` lo comprueba con sus ejemplos oficiales y sus XSD, y `SimuladorAeat` aplica sus reglas de alta, subsanación y anulación: si fallan, lo que está mal es el código, no el test.
+- Los informes cuentan por factura y `fechaExpedicion`; la F3 no suma, porque su venta ya la suma la simplificada (`InformesService.cuenta`). La caja va por cobros: no mezcles las dos cuentas.
 - Un cierre Z es inmutable: guarda una copia del informe.
 
 ### Pedidos desde el móvil
@@ -85,6 +86,7 @@ Paquete base: `com.costasruben.ovellanegra`.
 
 ### Un solo proceso
 - El broker STOMP, `EstadoAccesoCache` y los tiempos de espera de `VerifactuEnvio` viven en memoria. Con dos instancias dejan de valer.
+- Cada arranque hace `alter table`. No arranques otro backend contra la misma base mientras uno trabaja: MySQL puede cortar un cobro a medias con un «Deadlock». Lo mismo pasa con dos `@SpringBootTest` en procesos distintos.
 
 ## Cómo hacer lo habitual
 
@@ -98,7 +100,7 @@ Paquete base: `com.costasruben.ovellanegra`.
 
 **Errores**: `RestauranteException` → 400 con un mensaje que el usuario entienda (la pantalla lo enseña tal cual), `EntityNotFoundException` → 404, `ResponseStatusException` → el resto.
 
-**Cambio en la base de datos**: `ddl-auto=update` crea tablas y columnas al arrancar, pero no rellena las filas que ya existen. Tampoco amplía los ENUM de MySQL, que es como Hibernate guarda un `@Enumerated(STRING)`: un enum que pueda crecer lleva `@JdbcTypeCode(SqlTypes.VARCHAR)`. Los rellenos van en `src/main/resources/db/migracion-<versión>.sql`, que se ejecuta a mano después del primer arranque y debe poder repetirse.
+**Cambio en la base de datos**: `ddl-auto=update` crea tablas y columnas al arrancar, pero no rellena las filas que ya existen. Un enum nuevo lleva `@JdbcTypeCode(SqlTypes.VARCHAR)`: como ENUM de MySQL, Hibernate lo vuelve a cambiar (`alter table`) en cada arranque. Los rellenos van en `src/main/resources/db/migracion-<versión>.sql`, que se ejecuta a mano después del primer arranque y debe poder repetirse.
 
 **Versión nueva**: sube el PATCH en `pom.xml`; en `README.md`, actualiza la versión, el número de tests y lo que cambie.
 
