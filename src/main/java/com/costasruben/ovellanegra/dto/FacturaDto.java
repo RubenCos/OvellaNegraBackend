@@ -21,6 +21,6 @@ public record FacturaDto(Long id, String numeroCompleto, String tipoFactura, Loc
                          List<LineaFactura> lineas, List<FacturaDto> rectificativas) {
 
     /** En una factura, lo cobrado y cuántas unidades se han devuelto ya; en una rectificativa, lo que devuelve. */
-    public record LineaFactura(Long lineaId, String platoNombre, BigDecimal precioUnitario, BigDecimal precioCarta,
+    public record LineaFactura(Long lineaId, String platoNombre, List<String> detalle, BigDecimal precioUnitario, BigDecimal precioCarta,
                                BigDecimal descuentoPorc, int cantidad, int devueltas) {}
 }

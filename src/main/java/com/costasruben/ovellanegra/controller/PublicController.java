@@ -2,13 +2,17 @@ package com.costasruben.ovellanegra.controller;
 
 import com.costasruben.ovellanegra.dto.ComandaDto;
 import com.costasruben.ovellanegra.dto.CrearComandaRequest;
+import com.costasruben.ovellanegra.dto.GrupoOpcionesDto;
 import com.costasruben.ovellanegra.dto.MarcaDto;
+import com.costasruben.ovellanegra.dto.MenuDto;
 import com.costasruben.ovellanegra.dto.MesaDto;
 import com.costasruben.ovellanegra.dto.PlatoDto;
 import com.costasruben.ovellanegra.enums.CategoriaPlato;
 import com.costasruben.ovellanegra.service.ComandaService;
 import com.costasruben.ovellanegra.service.MarcaService;
+import com.costasruben.ovellanegra.service.MenuService;
 import com.costasruben.ovellanegra.service.MesaService;
+import com.costasruben.ovellanegra.service.OpcionesService;
 import com.costasruben.ovellanegra.service.PlatoService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -28,13 +32,17 @@ public class PublicController {
     private final MesaService mesaService;
     private final ComandaService comandaService;
     private final MarcaService marcaService;
+    private final MenuService menuService;
+    private final OpcionesService opcionesService;
 
     public PublicController(PlatoService platoService, MesaService mesaService, ComandaService comandaService,
-                            MarcaService marcaService) {
+                            MarcaService marcaService, MenuService menuService, OpcionesService opcionesService) {
         this.platoService = platoService;
         this.mesaService = mesaService;
         this.comandaService = comandaService;
         this.marcaService = marcaService;
+        this.menuService = menuService;
+        this.opcionesService = opcionesService;
     }
 
     /** Nombre, logo y color del local, para la cabecera de la carta. */
@@ -46,6 +54,18 @@ public class PublicController {
     @GetMapping("/carta")
     public List<PlatoDto> carta() {
         return platoService.obtenerCarta();
+    }
+
+    /** Menús del día disponibles, con lo que se puede elegir de cada parte. */
+    @GetMapping("/menus")
+    public List<MenuDto> menus() {
+        return menuService.disponibles();
+    }
+
+    /** Extras y opciones de los platos. */
+    @GetMapping("/opciones")
+    public List<GrupoOpcionesDto> opciones() {
+        return opcionesService.listar();
     }
 
     @GetMapping("/carta/categoria/{categoria}")

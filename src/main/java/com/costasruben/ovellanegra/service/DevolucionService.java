@@ -194,7 +194,7 @@ public class DevolucionService {
 
     private static FacturaDto.LineaFactura linea(LineaComanda l, int cantidad, int devueltas) {
         return new FacturaDto.LineaFactura(l.getId(), l.getPlato().getNombre() + (l.getTamano() == TamanoRacion.MEDIA ? " ½" : ""),
-                l.getPrecioUnitario(), l.getPrecioCarta(), l.getDescuentoPorc(), cantidad, devueltas);
+                l.detalle(), l.getPrecioUnitario(), l.getPrecioCarta(), l.getDescuentoPorc(), cantidad, devueltas);
     }
 
     private List<FacturaDto> resumenes(List<Ticket> ts) {

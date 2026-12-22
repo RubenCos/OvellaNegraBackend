@@ -2,7 +2,9 @@ package com.costasruben.ovellanegra.service.impl;
 
 import com.costasruben.ovellanegra.dto.AnularLineaRequest;
 import com.costasruben.ovellanegra.dto.CambiarEstadoLineasRequest;
+import com.costasruben.ovellanegra.enums.CategoriaPlato;
 import com.costasruben.ovellanegra.enums.Curso;
+import com.costasruben.ovellanegra.enums.ParteMenu;
 import com.costasruben.ovellanegra.dto.ComandaDto;
 import com.costasruben.ovellanegra.dto.CrearComandaRequest;
 import com.costasruben.ovellanegra.dto.LineaComandaDto;
@@ -19,6 +21,8 @@ import com.costasruben.ovellanegra.exception.RestauranteException;
 import com.costasruben.ovellanegra.security.Sesion;
 import com.costasruben.ovellanegra.service.ComandaService;
 import com.costasruben.ovellanegra.service.InventarioService;
+import com.costasruben.ovellanegra.service.MenuService;
+import com.costasruben.ovellanegra.service.OpcionesService;
 import com.costasruben.ovellanegra.service.TiempoRealPublisher;
 import com.costasruben.ovellanegra.tenant.ModuloInventarioGuard;
 import jakarta.persistence.EntityNotFoundException;
@@ -32,14 +36,9 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.Map;
-import java.util.Objects;
+import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import java.util.List;
-import java.util.Optional;
 
 @Slf4j
 @Service
@@ -57,6 +56,8 @@ public class ComandaServiceImpl implements ComandaService {
     private final PagoLineaRepository    pagoLineaRepository;
     private final TicketRepository       ticketRepository;
     private final LineaAnuladaRepository lineaAnuladaRepository;
+    private final OpcionesService        opciones;
+    private final MenuService            menus;
 
     @Override
     @Transactional
@@ -91,7 +92,7 @@ public class ComandaServiceImpl implements ComandaService {
         List<String> avisos = new ArrayList<>();
         List<LineaComanda> nuevas = new ArrayList<>();
         for (CrearComandaRequest.LineaRequest lr : request.getLineas()) {
-            nuevas.add(construirLinea(comanda, lr, avisos, sinConexion, fechaHora));
+            nuevas.addAll(construirLineas(comanda, lr, avisos, sinConexion, fechaHora));
         }
         // Sin conexión la comida ya salió: no hay nada que esperar.
         if (!Boolean.TRUE.equals(request.getMarcharTodo()) && !sinConexion)
@@ -136,14 +137,73 @@ public class ComandaServiceImpl implements ComandaService {
         }
     }
 
+    /** Una línea por plato o, en un menú del día, la que se cobra y las de sus platos, que van a cocina. */
+    private List<LineaComanda> construirLineas(Comanda comanda, CrearComandaRequest.LineaRequest lr, List<String> avisos,
+                                               boolean sinConexion, LocalDateTime fechaHora) {
+        Plato plato = platoRepository.findById(lr.getPlatoId())
+                .orElseThrow(() -> new EntityNotFoundException("Plato no encontrado: " + lr.getPlatoId()));
+        if (plato.getCategoria() != CategoriaPlato.MENU)
+            return List.of(construirLinea(comanda, plato, lr, avisos, sinConexion, fechaHora));
+        // Un menú por línea, aunque sean iguales: así se anula o se invita entero, con sus platos.
+        List<LineaComanda> lineas = new ArrayList<>();
+        for (int i = 0; i < lr.getCantidad(); i++) lineas.addAll(construirMenu(comanda, plato, lr, avisos, sinConexion, fechaHora));
+        return lineas;
+    }
+
+    private List<LineaComanda> construirMenu(Comanda comanda, Plato menu, CrearComandaRequest.LineaRequest lr, List<String> avisos,
+                                             boolean sinConexion, LocalDateTime fechaHora) {
+        if (lr.getMenu() == null || lr.getMenu().isEmpty())
+            throw new RestauranteException("Elige los platos de «" + menu.getNombre() + "».");
+        Map<ParteMenu, Map<Long, MenuPlato>> elegibles = menus.eleccionesDe(menu.getId());
+        String grupo = UUID.randomUUID().toString().substring(0, 8);
+        BigDecimal precio = menu.getPrecio();
+        Set<ParteMenu> partes = EnumSet.noneOf(ParteMenu.class);
+        List<LineaComanda> platos = new ArrayList<>();
+        for (CrearComandaRequest.EleccionMenu e : lr.getMenu()) {
+            if (!partes.add(e.getParte()))
+                throw new RestauranteException("En «" + menu.getNombre() + "» se elige un solo plato de cada parte.");
+            MenuPlato elegido = elegibles.getOrDefault(e.getParte(), Map.of()).get(e.getPlatoId());
+            if (elegido == null) throw new RestauranteException("Ese plato no está en «" + menu.getNombre() + "».");
+            CrearComandaRequest.LineaRequest suya = new CrearComandaRequest.LineaRequest();
+            suya.setPlatoId(e.getPlatoId());
+            suya.setCantidad(1);
+            suya.setCurso(e.getParte().curso());
+            suya.setObservaciones(e.getObservaciones());
+            suya.setOpcionIds(e.getOpcionIds());
+            suya.setAlergias(e.getAlergias());
+            LineaComanda linea = construirLinea(comanda, elegido.getPlato(), suya, avisos, sinConexion, fechaHora);
+            precio = precio.add(elegido.getSuplemento()).add(suplementos(linea.getOpciones()));
+            linea.setPrecioUnitario(BigDecimal.ZERO);
+            linea.setMenuGrupo(grupo);
+            platos.add(linea);
+        }
+        CrearComandaRequest.LineaRequest cobro = new CrearComandaRequest.LineaRequest();
+        cobro.setPlatoId(menu.getId());
+        cobro.setCantidad(1);
+        cobro.setObservaciones(lr.getObservaciones());
+        LineaComanda lineaMenu = construirLinea(comanda, menu, cobro, avisos, sinConexion, fechaHora);
+        lineaMenu.setPrecioUnitario(precio);
+        lineaMenu.setMenuGrupo(grupo);
+        // Cocina no la ve: nace servida y sin nada que descontar del inventario.
+        lineaMenu.setCurso(null);
+        lineaMenu.setEstado(EstadoLinea.LISTA);
+        lineaMenu.setEntregada(true);
+        lineaMenu.setStockDescontado(true);
+        List<LineaComanda> lineas = new ArrayList<>(List.of(lineaMenu));
+        lineas.addAll(platos);
+        return lineas;
+    }
+
+    private static BigDecimal suplementos(List<OpcionElegida> opciones) {
+        return opciones.stream().map(OpcionElegida::suplemento).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
     /**
      * Con {@code sinConexion} la comida ya se sirvió: no se rechaza un plato agotado ni
      * se recortan las cantidades; las raciones quedan a 0 y se avisa de la sobreventa.
      */
-    private LineaComanda construirLinea(Comanda comanda, CrearComandaRequest.LineaRequest lr, List<String> avisos,
+    private LineaComanda construirLinea(Comanda comanda, Plato plato, CrearComandaRequest.LineaRequest lr, List<String> avisos,
                                         boolean sinConexion, LocalDateTime fechaHora) {
-        Plato plato = platoRepository.findById(lr.getPlatoId())
-                .orElseThrow(() -> new EntityNotFoundException("Plato no encontrado: " + lr.getPlatoId()));
         if (!plato.getDisponible() && !sinConexion)
             throw new RestauranteException("El plato '" + plato.getNombre() + "' no está disponible.");
 
@@ -178,13 +238,18 @@ public class ComandaServiceImpl implements ComandaService {
             tiempoReal.plato(plato);
         }
 
-        BigDecimal precioUnitario = tamano == TamanoRacion.MEDIA ? plato.getPrecioMediaRacion() : plato.getPrecio();
+        // Un menú no lleva extras propios: van en cada uno de sus platos.
+        List<OpcionElegida> elegidas = plato.getCategoria() == CategoriaPlato.MENU ? List.of()
+                : opciones.elegir(plato, lr.getOpcionIds(), sinConexion, avisos);
+        BigDecimal precioUnitario = (tamano == TamanoRacion.MEDIA ? plato.getPrecioMediaRacion() : plato.getPrecio())
+                .add(suplementos(elegidas));
         Curso curso = responsableDe(plato) == Responsable.BARRA ? null
                 : lr.getCurso() != null ? lr.getCurso() : Curso.de(plato.getCategoria()).orElse(Curso.PRIMERO);
 
         return LineaComanda.builder()
                 .comanda(comanda).plato(plato).cantidad(cantidadFinal).tamano(tamano)
                 .precioUnitario(precioUnitario).observaciones(lr.getObservaciones())
+                .opciones(new ArrayList<>(elegidas)).alergias(lr.getAlergias() == null ? new HashSet<>() : new HashSet<>(lr.getAlergias()))
                 .estado(EstadoLinea.PENDIENTE).fechaHora(fechaHora).curso(curso).build();
     }
 
@@ -268,10 +333,17 @@ public class ComandaServiceImpl implements ComandaService {
                 .orElseThrow(() -> new EntityNotFoundException("Línea no encontrada: " + lineaId));
         if (Boolean.TRUE.equals(comanda.getPagada()))
             throw new RestauranteException("La comanda ya está cobrada");
+        if (linea.esDeMenu())
+            throw new RestauranteException("'" + linea.getPlato().getNombre() + "' va dentro de un menú: anula el menú entero.");
+        List<LineaComanda> platosDelMenu = !linea.esMenu() ? List.of() : comanda.getLineas().stream()
+                .filter(l -> l.esDeMenu() && linea.getMenuGrupo().equals(l.getMenuGrupo())).toList();
+        boolean empezada = linea.esMenu()
+                ? platosDelMenu.stream().anyMatch(l -> l.getEstado() != EstadoLinea.PENDIENTE)
+                : linea.getEstado() != EstadoLinea.PENDIENTE;
 
         Sesion autor = Sesion.actual().orElse(null);
         String motivo = request.motivo() == null || request.motivo().isBlank() ? null : request.motivo().trim();
-        if (linea.getEstado() != EstadoLinea.PENDIENTE) {
+        if (empezada) {
             boolean puede = autor != null && (autor.tipo() == TipoToken.ADMIN || autor.rol() == RolEmpleado.ENCARGADO);
             if (!puede)
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cocina ya ha empezado este plato: solo un encargado puede anularlo");
@@ -303,7 +375,11 @@ public class ComandaServiceImpl implements ComandaService {
         devolverRaciones(linea.getPlato(), linea.getTamano(), request.cantidad());
 
         linea.setCantidad(linea.getCantidad() - request.cantidad());
-        if (linea.getCantidad() == 0) comanda.getLineas().remove(linea);
+        if (linea.getCantidad() == 0) {
+            platosDelMenu.forEach(l -> devolverRaciones(l.getPlato(), l.getTamano(), l.getCantidad()));
+            comanda.getLineas().removeAll(platosDelMenu);
+            comanda.getLineas().remove(linea);
+        }
         log.info("Anuladas {} x '{}' en la mesa {}", request.cantidad(), linea.getPlato().getNombre(), mesa.getNumero());
 
         if (comanda.getLineas().isEmpty()) {
@@ -360,7 +436,8 @@ public class ComandaServiceImpl implements ComandaService {
     }
 
     private EstadoComanda derivarEstado(Comanda comanda) {
-        List<LineaComanda> lineas = comanda.getLineas();
+        // La línea de un menú nace lista; lo que cuenta es cómo van sus platos.
+        List<LineaComanda> lineas = comanda.getLineas().stream().filter(l -> !l.esMenu()).toList();
         boolean todasListas  = lineas.stream().allMatch(l -> l.getEstado() == EstadoLinea.LISTA);
         if (todasListas) return EstadoComanda.LISTA;
         boolean algunaActiva = lineas.stream().anyMatch(l ->
@@ -466,6 +543,10 @@ public class ComandaServiceImpl implements ComandaService {
         dto.setDescuentoPorc(l.getDescuentoPorc());
         dto.setMotivoDescuento(l.getMotivoDescuento());
         dto.setObservaciones(l.getObservaciones());
+        dto.setDetalle(l.detalle());
+        dto.setAlergias(Set.copyOf(l.getAlergias()));
+        dto.setMenuGrupo(l.getMenuGrupo());
+        dto.setDeMenu(l.esDeMenu());
         dto.setEstado(l.getEstado());
         dto.setFechaHora(l.getFechaHora());
         dto.setEntregada(l.getEntregada());

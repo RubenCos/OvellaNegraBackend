@@ -6,7 +6,10 @@ import com.costasruben.ovellanegra.enums.CategoriaPlato;
 import com.costasruben.ovellanegra.enums.Responsable;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
+import org.hibernate.annotations.BatchSize;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.TenantId;
+import org.hibernate.type.SqlTypes;
 import lombok.*;
 
 import java.math.BigDecimal;
@@ -40,7 +43,8 @@ public class Plato {
     private BigDecimal precio;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @JdbcTypeCode(SqlTypes.VARCHAR) // como ENUM de MySQL, una categoría nueva pedía un ALTER (migracion-1.0.12.sql)
+    @Column(nullable = false, length = 20)
     private CategoriaPlato categoria;
 
     @Column(nullable = false)
@@ -76,6 +80,14 @@ public class Plato {
     @Column(nullable = false)
     @Builder.Default
     private Responsable responsable = Responsable.COCINA;
+
+    /** Grupos de extras propios del plato; los que son para todos no se apuntan aquí. */
+    @ElementCollection
+    @CollectionTable(name = "plato_grupos", joinColumns = @JoinColumn(name = "plato_id"))
+    @Column(name = "grupo_id")
+    @BatchSize(size = 100)
+    @Builder.Default
+    private Set<Long> grupoIds = new HashSet<>();
 
     @JsonIgnore
     @OneToMany(mappedBy = "plato", cascade = CascadeType.ALL, orphanRemoval = true)

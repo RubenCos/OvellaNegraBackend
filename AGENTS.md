@@ -64,6 +64,10 @@ Paquete base: `com.costasruben.ovellanegra`.
 - El formato de la huella y del XML lo fija la AEAT. `VerifactuXmlTest` lo comprueba con sus ejemplos oficiales y sus XSD, y `SimuladorAeat` aplica sus reglas de alta, subsanación y anulación: si fallan, lo que está mal es el código, no el test.
 - Un cierre Z es inmutable: guarda una copia del informe.
 
+### Menú del día
+- Un menú es un `Plato` de la categoría `MENU` más sus `MenuPlato`. Al pedirlo salen una línea que se cobra (`LineaComanda.esMenu`) y las de sus platos, a 0 € (`esDeMenu`), unidas por `menuGrupo`.
+- Lo que sume, cobre, descuente o devuelva trabaja con `CobroServiceImpl.cobrables`; lo de cocina, con los platos. Una cosa nueva sobre líneas tiene que decidir cuál de las dos quiere.
+
 ### Sin conexión
 - El TPV reenvía POST con la misma `Idempotency-Key` y puede mandar cobros con horas de retraso (`fechaHoraCliente`). Un POST nuevo tiene que funcionar bien en ese caso.
 - La caja cuenta un pago por la hora en que **llegó**; la factura lleva el día en que se **cobró**.
@@ -86,7 +90,7 @@ Paquete base: `com.costasruben.ovellanegra`.
 
 **Errores**: `RestauranteException` → 400 con un mensaje que el usuario entienda (la pantalla lo enseña tal cual), `EntityNotFoundException` → 404, `ResponseStatusException` → el resto.
 
-**Cambio en la base de datos**: `ddl-auto=update` crea tablas y columnas al arrancar, pero no rellena las filas que ya existen. Eso va en `src/main/resources/db/migracion-<versión>.sql`, que se ejecuta a mano después del primer arranque y debe poder repetirse.
+**Cambio en la base de datos**: `ddl-auto=update` crea tablas y columnas al arrancar, pero no rellena las filas que ya existen. Tampoco amplía los ENUM de MySQL, que es como Hibernate guarda un `@Enumerated(STRING)`: un enum que pueda crecer lleva `@JdbcTypeCode(SqlTypes.VARCHAR)`. Los rellenos van en `src/main/resources/db/migracion-<versión>.sql`, que se ejecuta a mano después del primer arranque y debe poder repetirse.
 
 **Versión nueva**: sube el PATCH en `pom.xml`; en `README.md`, actualiza la versión, el número de tests y lo que cambie.
 

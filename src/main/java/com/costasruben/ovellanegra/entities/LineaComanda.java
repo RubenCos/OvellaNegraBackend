@@ -1,16 +1,25 @@
 package com.costasruben.ovellanegra.entities;
 
+import com.costasruben.ovellanegra.enums.Alergeno;
+import com.costasruben.ovellanegra.enums.CategoriaPlato;
 import com.costasruben.ovellanegra.enums.Curso;
 import com.costasruben.ovellanegra.enums.EstadoLinea;
 import com.costasruben.ovellanegra.enums.TamanoRacion;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
+import org.hibernate.annotations.BatchSize;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.TenantId;
+import org.hibernate.type.SqlTypes;
 import lombok.*;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 @Entity
 @Table(name = "lineas_comanda")
@@ -48,6 +57,27 @@ public class LineaComanda {
     /** Precio antes del descuento; null si no lo tiene. */
     @Column(precision = 8, scale = 2)
     private BigDecimal precioCarta;
+
+    /** Extras elegidos: su suplemento ya está sumado en el precio. */
+    @ElementCollection
+    @CollectionTable(name = "linea_opciones", joinColumns = @JoinColumn(name = "linea_id"))
+    @BatchSize(size = 100)
+    @Builder.Default
+    private List<OpcionElegida> opciones = new ArrayList<>();
+
+    /** Alergias de quien va a comer este plato. */
+    @ElementCollection
+    @CollectionTable(name = "linea_alergias", joinColumns = @JoinColumn(name = "linea_id"))
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "alergeno", length = 20)
+    @BatchSize(size = 100)
+    @Builder.Default
+    private Set<Alergeno> alergias = new HashSet<>();
+
+    /** El mismo valor en la línea de un menú del día y en las de sus platos, que van a cocina a 0 €. */
+    @Column(length = 8)
+    private String menuGrupo;
 
     /** Null sin descuento; 100 es una invitación. */
     @Column(precision = 5, scale = 2)
@@ -115,12 +145,31 @@ public class LineaComanda {
         fechaDescuento = quitar ? null : LocalDateTime.now();
     }
 
+    /** La línea que se cobra de un menú del día. No va a cocina: van sus platos. */
+    public boolean esMenu() {
+        return plato.getCategoria() == CategoriaPlato.MENU;
+    }
+
+    /** Un plato elegido dentro de un menú: va a cocina, pero no se cobra ni se anula suelto. */
+    public boolean esDeMenu() {
+        return menuGrupo != null && !esMenu();
+    }
+
+    /** Lo que se lee debajo del plato: sus extras o, en un menú, los platos elegidos. */
+    public List<String> detalle() {
+        if (!esMenu()) return opciones.stream().map(OpcionElegida::nombre).toList();
+        return comanda.getLineas().stream().filter(l -> l.esDeMenu() && menuGrupo.equals(l.menuGrupo))
+                .map(l -> l.opciones.isEmpty() ? l.plato.getNombre()
+                        : l.plato.getNombre() + " (" + String.join(", ", l.detalle()) + ")").toList();
+    }
+
     /** Pasa unas unidades a otra línea igual, en el mismo punto de cocina. */
     public LineaComanda separar(int unidades) {
         cantidad -= unidades;
         return LineaComanda.builder().comanda(comanda).plato(plato).cantidad(unidades).precioUnitario(precioUnitario)
                 .precioCarta(precioCarta).descuentoPorc(descuentoPorc).motivoDescuento(motivoDescuento)
                 .descuentoPor(descuentoPor).fechaDescuento(fechaDescuento).observaciones(observaciones).tamano(tamano)
+                .opciones(new ArrayList<>(opciones)).alergias(new HashSet<>(alergias)).menuGrupo(menuGrupo)
                 .estado(estado).fechaHora(fechaHora).entregada(entregada).curso(curso).retenida(retenida)
                 .horaMarcha(horaMarcha).stockDescontado(stockDescontado).build();
     }

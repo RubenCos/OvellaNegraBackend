@@ -52,6 +52,8 @@ class ComandaServiceImplTest {
     @Mock private PagoLineaRepository pagoLineaRepository;
     @Mock private TicketRepository ticketRepository;
     @Mock private LineaAnuladaRepository lineaAnuladaRepository;
+    @Mock private com.costasruben.ovellanegra.service.OpcionesService opciones;
+    @Mock private com.costasruben.ovellanegra.service.MenuService menus;
 
     private ComandaServiceImpl comandaService;
 
@@ -59,7 +61,7 @@ class ComandaServiceImplTest {
     void setUp() {
         comandaService = new ComandaServiceImpl(comandaRepository, mesaRepository, platoRepository,
                 lineaComandaRepository, inventarioService, moduloInventario, tiempoReal,
-                pagoLineaRepository, ticketRepository, lineaAnuladaRepository);
+                pagoLineaRepository, ticketRepository, lineaAnuladaRepository, opciones, menus);
     }
 
     private Mesa mesa(EstadoMesa estado) {

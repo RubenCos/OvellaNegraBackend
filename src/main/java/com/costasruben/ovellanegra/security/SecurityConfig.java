@@ -66,6 +66,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/config/marca").hasAnyRole("ADMIN", "EMPLEADO", "DISPOSITIVO")
                         .requestMatchers(HttpMethod.GET, "/api/zonas/**").hasAnyRole("ADMIN", "EMPLEADO")
                         .requestMatchers("/api/zonas/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/opciones", "/api/menus").hasAnyRole("ADMIN", "EMPLEADO")
+                        .requestMatchers("/api/opciones/**", "/api/menus/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/caja/cierre", "/api/caja/movimientos").hasAnyRole("ADMIN", "ENCARGADO")
                         .requestMatchers(HttpMethod.PATCH, "/api/config/caja", "/api/config/marca").hasRole("ADMIN")
                         // El canje por una completa lo hace quien cobra: el cliente la pide con la cuenta en la mano.

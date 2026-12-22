@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Slf4j
 @Service
@@ -174,7 +175,7 @@ public class CobroServiceImpl implements CobroService {
     public TicketDto descontar(Integer mesaNumero, DescuentoRequest req) {
         Mesa mesa = bloquearMesaPorNumero(mesaNumero);
         List<Comanda> comandas = comandaRepository.findComandasActivasPorMesa(mesa.getId());
-        List<LineaComanda> lineas = comandas.stream().flatMap(c -> c.getLineas().stream())
+        List<LineaComanda> lineas = cobrables(comandas)
                 .filter(l -> req.lineaId() == null || req.lineaId().equals(l.getId())).toList();
         if (lineas.isEmpty()) {
             if (req.lineaId() != null) throw new EntityNotFoundException("Línea no encontrada: " + req.lineaId());
@@ -314,7 +315,7 @@ public class CobroServiceImpl implements CobroService {
     private void asignarLineasPendientes(Pago pago, Long mesaId) {
         List<Comanda> comandas = comandaRepository.findComandasActivasPorMesa(mesaId);
         Map<Long, Integer> cobrado = cantidadCobradaPorLinea(comandas);
-        comandas.stream().flatMap(c -> c.getLineas().stream()).forEach(l -> {
+        cobrables(comandas).forEach(l -> {
             int resto = l.getCantidad() - cobrado.getOrDefault(l.getId(), 0);
             if (resto > 0)
                 pagoLineaRepository.save(PagoLinea.builder().pago(pago).linea(l).cantidad(resto).build());
@@ -325,8 +326,13 @@ public class CobroServiceImpl implements CobroService {
     private boolean todasLasLineasCobradas(Long mesaId) {
         List<Comanda> comandas = comandaRepository.findComandasActivasPorMesa(mesaId);
         Map<Long, Integer> cobradoPorLinea = cantidadCobradaPorLinea(comandas);
-        return comandas.stream().flatMap(c -> c.getLineas().stream())
+        return cobrables(comandas)
                 .allMatch(l -> cobradoPorLinea.getOrDefault(l.getId(), 0) >= l.getCantidad());
+    }
+
+    /** Lo que se cobra: los platos de un menú van dentro de la línea del menú. */
+    private static Stream<LineaComanda> cobrables(List<Comanda> comandas) {
+        return comandas.stream().flatMap(c -> c.getLineas().stream()).filter(l -> !l.esDeMenu());
     }
 
     private Map<Long, Integer> cantidadCobradaPorLinea(List<Comanda> comandas) {
@@ -450,6 +456,7 @@ public class CobroServiceImpl implements CobroService {
         List<LineaComandaDto> result = new ArrayList<>();
         for (Comanda comanda : comandas) {
             for (LineaComanda linea : comanda.getLineas()) {
+                if (linea.esDeMenu()) continue;
                 LineaComandaDto dto = new LineaComandaDto();
                 dto.setId(linea.getId());
                 dto.setPlatoId(linea.getPlato().getId());
@@ -461,6 +468,7 @@ public class CobroServiceImpl implements CobroService {
                 dto.setDescuentoPorc(linea.getDescuentoPorc());
                 dto.setMotivoDescuento(linea.getMotivoDescuento());
                 dto.setObservaciones(linea.getObservaciones());
+                dto.setDetalle(linea.detalle());
                 dto.setEstado(linea.getEstado());
                 dto.setFechaHora(linea.getFechaHora());
                 dto.setEntregada(linea.getEntregada());

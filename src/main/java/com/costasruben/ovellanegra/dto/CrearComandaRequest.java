@@ -1,13 +1,17 @@
 package com.costasruben.ovellanegra.dto;
 
+import com.costasruben.ovellanegra.enums.Alergeno;
 import com.costasruben.ovellanegra.enums.Curso;
+import com.costasruben.ovellanegra.enums.ParteMenu;
 import com.costasruben.ovellanegra.enums.TamanoRacion;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 @Data
 public class CrearComandaRequest {
@@ -18,6 +22,7 @@ public class CrearComandaRequest {
     private String notas;
 
     @NotNull
+    @Valid
     private List<LineaRequest> lineas;
 
     /**
@@ -51,5 +56,28 @@ public class CrearComandaRequest {
 
         /** Null: según la categoría del plato. Se ignora en lo que prepara la barra. */
         private Curso curso;
+
+        /** Extras elegidos (ids de opción). Su suplemento lo suma el servidor. */
+        private List<Long> opcionIds;
+
+        /** Alergias de quien lo va a comer: cocina las ve destacadas. */
+        private Set<Alergeno> alergias;
+
+        /** Si el plato es un menú del día, qué se ha elegido de cada parte. */
+        @Valid
+        private List<EleccionMenu> menu;
+    }
+
+    @Data
+    public static class EleccionMenu {
+        @NotNull
+        private ParteMenu parte;
+
+        @NotNull
+        private Long platoId;
+
+        private List<Long> opcionIds;
+        private Set<Alergeno> alergias;
+        private String observaciones;
     }
 }

@@ -11,6 +11,9 @@ import java.util.List;
 public interface PlatoRepository extends JpaRepository<Plato, Long> {
     List<Plato> findByCategoria(CategoriaPlato categoria);
 
+    @Query("SELECT p FROM Plato p WHERE :grupoId MEMBER OF p.grupoIds")
+    List<Plato> conGrupo(@Param("grupoId") Long grupoId);
+
     // JOIN FETCH sobre `alergenos` (@ElementCollection EAGER): sin esto, Hibernate
     // dispara una query extra por plato para cargar sus alergenos (N+1), que contra
     // la BD remota de Railway se nota mucho al listar todos los platos.

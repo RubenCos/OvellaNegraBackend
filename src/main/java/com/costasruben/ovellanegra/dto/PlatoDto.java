@@ -21,6 +21,7 @@ public class PlatoDto {
     private Boolean sugerencia;        // del día: sale destacado sin dejar su categoría
     private Responsable responsable;   // ← nuevo
     private Set<Alergeno> alergenos;
+    private Set<Long> grupoIds;        // grupos de extras propios; los que son para todos no salen aquí
     private BigDecimal racionesDisponibles;
     private Boolean permiteMediaRacion;
     private BigDecimal precioMediaRacion;

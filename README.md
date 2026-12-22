@@ -6,8 +6,8 @@
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.0-brightgreen?logo=springboot)](#)
 [![MySQL](https://img.shields.io/badge/MySQL-8-4479A1?logo=mysql&logoColor=white)](#)
 [![WebSocket](https://img.shields.io/badge/WebSocket-STOMP%2FSockJS-blue)](#)
-[![Tests](https://img.shields.io/badge/tests-387-success)](#testing)
-[![Version](https://img.shields.io/badge/version-1.0.11-informational)](#)
+[![Tests](https://img.shields.io/badge/tests-393-success)](#testing)
+[![Version](https://img.shields.io/badge/version-1.0.12-informational)](#)
 
 ---
 
@@ -38,6 +38,9 @@ El repositorio contiene el **backend** (Spring Boot). El **frontend** —backoff
 **🧑‍🍳 Camarero y mesas**
 - Mapa de mesas con estado (libre / ocupada / esperando cobro) y posición editable.
 - Entrega de líneas por responsable, independiente entre cocina y barra: «Servido» (`PATCH /api/comandas/{id}/entregar?responsable=COCINA`) marca solo lo que está listo.
+- **Extras y opciones** (`/api/opciones`, los cambia ADMIN): grupos con mínimo, máximo y suplemento, propios de un plato (`grupoIds`) o para todos. Al pedir, cada línea manda `opcionIds`; el precio lo calcula el servidor y la línea guarda una copia, así que cambiar la carta no altera lo pedido.
+- **Alergias** de quien come cada plato (`alergias` en la línea): cocina las ve destacadas.
+- **Menú del día** (`/api/menus`): un precio y, de cada parte (primero, segundo, postre, bebida), los platos a elegir, con suplemento si lo llevan. En la cuenta es una línea; a cocina van sus platos, cada uno en su curso y a 0 €. Se anula, se invita y se cobra entero.
 - Anulación de platos sin cobrar (`POST /api/comandas/{id}/lineas/{lineaId}/anular`, `{cantidad, motivo}`): lo que cocina aún no ha empezado lo anula cualquiera; lo que ya está en preparación o listo, solo encargado o admin y con motivo. Devuelve las raciones a la carta, queda registrado quién, qué y por qué, y si la mesa se queda vacía vuelve a estar libre. No deja la cuenta por debajo de lo ya cobrado.
 
 **💳 Cobro y caja**
@@ -195,7 +198,7 @@ Configuración (`env.properties`, nunca en el repositorio):
 | `verifactu_certificado_ruta` / `verifactu_certificado_contrasena` | Certificado cualificado del SaaS (PKCS12) |
 | `verifactu_productor_nif` / `verifactu_productor_nombre` | Productor del sistema informático, en cada registro |
 
-Pendiente: la declaración responsable del productor y el envío real con el certificado. Al actualizar desde 1.0.7, `src/main/resources/db/migracion-1.0.8.sql` rellena los tickets que ya existían, y desde 1.0.8, `migracion-1.0.9.sql` los registros. La 1.0.10 no lleva script, pero los precios pasan a leerse con el IVA dentro: hay que revisarlos en la carta y actualizar a la vez el backend y los TPV, sin mesas abiertas ni cobros por subir.
+Pendiente: la declaración responsable del productor y el envío real con el certificado. Al actualizar desde 1.0.7, `src/main/resources/db/migracion-1.0.8.sql` rellena los tickets que ya existían, y desde 1.0.8, `migracion-1.0.9.sql` los registros. La 1.0.12 lleva `migracion-1.0.12.sql`, sin la que no se puede guardar un menú. La 1.0.10 no lleva script, pero los precios pasan a leerse con el IVA dentro: hay que revisarlos en la carta y actualizar a la vez el backend y los TPV, sin mesas abiertas ni cobros por subir.
 
 ## OpenAPI
 
@@ -247,7 +250,7 @@ El operador del SaaS entra con `POST /api/plataforma/login {usuario, password}` 
 
 ## Testing
 
-387 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, el arqueo ciego, la numeración de los Z por restaurante, la anulación de platos por rol, la cuenta a partes iguales, cuatro TPV sacando la cuenta a la vez (un solo ticket), el circuito de cocina (cursos, empezar, despachar, servir y marchar), la idempotencia y la numeración de tickets, el cobro sin conexión reenviado, el CORS en los 401 y 403, `PlataformaIntegracionTest` que suspender o revocar corta los tokens ya emitidos, y `VerifactuIntegracionTest` el cobro con su registro, las devoluciones parcial y total con sus rectificativas y la caja, los descuentos y la mesa invitada, dos cobros a la vez formando una sola cadena, la factura completa, el canje, la corrección, las anulaciones y el reenvío de un rechazado contra el simulador. La huella se prueba con los ejemplos oficiales de la AEAT y el XML de los envíos se valida con sus XSD (`src/test/resources/verifactu`), también en `SimuladorAeat`, el servicio SOAP de pruebas con el que se prueba el envío: recuerda qué facturas tiene y rechaza las combinaciones que la AEAT no admite. Cobertura deliberada de casos positivos y negativos.
+393 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, el arqueo ciego, la numeración de los Z por restaurante, la anulación de platos por rol, la cuenta a partes iguales, cuatro TPV sacando la cuenta a la vez (un solo ticket), el circuito de cocina (cursos, empezar, despachar, servir y marchar), la idempotencia y la numeración de tickets, el cobro sin conexión reenviado, el CORS en los 401 y 403, `PlataformaIntegracionTest` que suspender o revocar corta los tokens ya emitidos, y `VerifactuIntegracionTest` el cobro con su registro, las devoluciones parcial y total con sus rectificativas y la caja, los descuentos y la mesa invitada, dos cobros a la vez formando una sola cadena, la factura completa, el canje, la corrección, las anulaciones y el reenvío de un rechazado contra el simulador. La huella se prueba con los ejemplos oficiales de la AEAT y el XML de los envíos se valida con sus XSD (`src/test/resources/verifactu`), también en `SimuladorAeat`, el servicio SOAP de pruebas con el que se prueba el envío: recuerda qué facturas tiene y rechaza las combinaciones que la AEAT no admite. Cobertura deliberada de casos positivos y negativos.
 
 Requiere un MySQL local con la base `restaurante_db` y las credenciales en `env.properties`.
 

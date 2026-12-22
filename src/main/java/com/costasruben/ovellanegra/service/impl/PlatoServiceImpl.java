@@ -4,7 +4,11 @@ import com.costasruben.ovellanegra.dto.PlatoDto;
 import com.costasruben.ovellanegra.entities.Plato;
 import com.costasruben.ovellanegra.enums.CategoriaPlato;
 import com.costasruben.ovellanegra.enums.Responsable;
+import com.costasruben.ovellanegra.exception.RestauranteException;
+import com.costasruben.ovellanegra.repository.LineaComandaRepository;
+import com.costasruben.ovellanegra.repository.MenuPlatoRepository;
 import com.costasruben.ovellanegra.repository.PlatoRepository;
+import com.costasruben.ovellanegra.service.OpcionesService;
 import com.costasruben.ovellanegra.service.PlatoService;
 import com.costasruben.ovellanegra.service.TiempoRealPublisher;
 import jakarta.persistence.EntityNotFoundException;
@@ -13,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -22,6 +27,9 @@ public class PlatoServiceImpl implements PlatoService {
 
     private final PlatoRepository platoRepository;
     private final TiempoRealPublisher tiempoReal;
+    private final OpcionesService opciones;
+    private final MenuPlatoRepository menuPlatos;
+    private final LineaComandaRepository lineas;
 
     @Override
     public List<PlatoDto> obtenerCarta() {
@@ -46,6 +54,7 @@ public class PlatoServiceImpl implements PlatoService {
     @Override
     @Transactional
     public PlatoDto crear(PlatoDto dto) {
+        noEsMenu(dto.getCategoria());
         Plato plato = Plato.builder()
                 .nombre(dto.getNombre())
                 .descripcion(dto.getDescripcion())
@@ -60,6 +69,7 @@ public class PlatoServiceImpl implements PlatoService {
                         ? dto.getResponsable()
                         : (dto.getCategoria() == CategoriaPlato.BEBIDA ? Responsable.BARRA : Responsable.COCINA))
                 .alergenos(dto.getAlergenos() != null ? dto.getAlergenos() : Set.of())
+                .grupoIds(grupos(dto))
                 .permiteMediaRacion(dto.getPermiteMediaRacion() != null ? dto.getPermiteMediaRacion() : false)
                 .precioMediaRacion(dto.getPrecioMediaRacion())
                 .build();
@@ -70,6 +80,7 @@ public class PlatoServiceImpl implements PlatoService {
     @Transactional
     public PlatoDto actualizar(Long id, PlatoDto dto) {
         Plato plato = findById(id);
+        if (plato.getCategoria() != CategoriaPlato.MENU) noEsMenu(dto.getCategoria());
         plato.setNombre(dto.getNombre());
         plato.setDescripcion(dto.getDescripcion());
         plato.setPrecio(dto.getPrecio());
@@ -83,6 +94,7 @@ public class PlatoServiceImpl implements PlatoService {
         if (dto.getAlergenos() != null) {
             plato.setAlergenos(dto.getAlergenos());
         }
+        if (dto.getGrupoIds() != null) plato.setGrupoIds(grupos(dto));
         plato.setPermiteMediaRacion(dto.getPermiteMediaRacion() != null ? dto.getPermiteMediaRacion() : false);
         plato.setPrecioMediaRacion(dto.getPrecioMediaRacion());
         return toDto(platoRepository.save(plato));
@@ -117,7 +129,25 @@ public class PlatoServiceImpl implements PlatoService {
     @Override
     @Transactional
     public void eliminar(Long id) {
-        platoRepository.delete(findById(id));
+        Plato plato = findById(id);
+        if (lineas.existsByPlatoId(id))
+            throw new RestauranteException("'" + plato.getNombre() + "' ya se ha vendido y sale en tickets: márcalo como no disponible en vez de borrarlo.");
+        menuPlatos.findFirstByPlatoId(id).ifPresent(mp -> {
+            throw new RestauranteException("'" + plato.getNombre() + "' está en el menú «" + mp.getMenu().getNombre() + "»: quítalo antes.");
+        });
+        menuPlatos.deleteByMenuId(id);
+        platoRepository.delete(plato);
+    }
+
+    private static void noEsMenu(CategoriaPlato categoria) {
+        if (categoria == CategoriaPlato.MENU)
+            throw new RestauranteException("Los menús del día se crean y se cambian en su propia pantalla.");
+    }
+
+    private Set<Long> grupos(PlatoDto dto) {
+        if (dto.getGrupoIds() == null || dto.getGrupoIds().isEmpty()) return new HashSet<>();
+        opciones.exigirQueExistan(dto.getGrupoIds());
+        return new HashSet<>(dto.getGrupoIds());
     }
 
     // ── helpers ───────────────────────────────────────────────
@@ -140,6 +170,7 @@ public class PlatoServiceImpl implements PlatoService {
         dto.setSugerencia(p.getSugerencia());
         dto.setResponsable(p.getResponsable());
         dto.setAlergenos(p.getAlergenos());
+        dto.setGrupoIds(Set.copyOf(p.getGrupoIds()));
         dto.setRacionesDisponibles(p.getRacionesDisponibles());
         dto.setPermiteMediaRacion(p.getPermiteMediaRacion());
         dto.setPrecioMediaRacion(p.getPrecioMediaRacion());

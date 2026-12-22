@@ -1,5 +1,6 @@
 package com.costasruben.ovellanegra.dto;
 
+import com.costasruben.ovellanegra.enums.Alergeno;
 import com.costasruben.ovellanegra.enums.Curso;
 import com.costasruben.ovellanegra.enums.EstadoLinea;
 import com.costasruben.ovellanegra.enums.Responsable;
@@ -8,6 +9,8 @@ import lombok.Data;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Set;
 
 @Data
 public class LineaComandaDto {
@@ -21,6 +24,10 @@ public class LineaComandaDto {
     private BigDecimal descuentoPorc;  // 100 = invitación
     private String motivoDescuento;
     private String observaciones;
+    private List<String> detalle;      // extras elegidos o, en un menú, sus platos
+    private Set<Alergeno> alergias;    // de quien lo va a comer
+    private String menuGrupo;          // une un menú con sus platos
+    private boolean deMenu;            // plato dentro de un menú: va a cocina, no se cobra suelto
     private EstadoLinea estado;
     private Responsable responsable;   // COCINA o BARRA
     private Integer cantidadCobrada;   // unidades ya pagadas (solo en el contexto de un ticket)

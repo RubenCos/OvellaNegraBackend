@@ -6,5 +6,7 @@ public enum CategoriaPlato {
     SEGUNDO,
     POSTRE,
     BEBIDA,
-    SUGERENCIA
+    SUGERENCIA,
+    /** Menú del día: lo gestiona MenuService. */
+    MENU
 }

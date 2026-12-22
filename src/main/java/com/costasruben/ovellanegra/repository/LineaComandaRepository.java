@@ -14,6 +14,8 @@ public interface LineaComandaRepository extends JpaRepository<LineaComanda, Long
 
     List<LineaComanda> findByComandaId(Long comandaId);
 
+    boolean existsByPlatoId(Long platoId);
+
     /**
      * Comprueba si todas las líneas de una comanda están en un estado dado.
      * Usado para derivar automáticamente el estado global de la comanda.
