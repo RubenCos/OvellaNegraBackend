@@ -90,6 +90,25 @@ class PlatoServiceImplTest {
     }
 
     @Test
+    void actualizar_laSugerenciaDelDiaNoCambiaLaCategoria_ySinDecirNadaSeConserva() {
+        Plato plato = plato();
+        when(platoRepository.findById(3L)).thenReturn(Optional.of(plato));
+        when(platoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        PlatoDto dto = new PlatoDto();
+        dto.setNombre("Croquetas");
+        dto.setPrecio(new BigDecimal("8.50"));
+        dto.setCategoria(CategoriaPlato.ENTRANTE);
+        dto.setSugerencia(true);
+
+        assertThat(platoService.actualizar(3L, dto).getSugerencia()).isTrue();
+        assertThat(plato.getCategoria()).isEqualTo(CategoriaPlato.ENTRANTE);
+        dto.setSugerencia(null); // un TPV o un backoffice de antes no conoce el campo
+        assertThat(platoService.actualizar(3L, dto).getSugerencia()).isTrue();
+        dto.setSugerencia(false);
+        assertThat(platoService.actualizar(3L, dto).getSugerencia()).isFalse();
+    }
+
+    @Test
     void obtenerTodos_incluyePlatosNoDisponibles() {
         Plato disponible = plato();
         Plato agotado = plato();

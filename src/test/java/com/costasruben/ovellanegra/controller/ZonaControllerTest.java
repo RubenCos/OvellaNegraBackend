@@ -31,7 +31,7 @@ class ZonaControllerTest {
 
     @Test
     void listar_devuelveZonasConMesas() throws Exception {
-        when(zonaService.listar()).thenReturn(List.of(new ZonaDto(1L, "Salón", 0, List.of())));
+        when(zonaService.listar()).thenReturn(List.of(new ZonaDto(1L, "Salón", 0, null, List.of())));
         mockMvc.perform(get("/api/zonas"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].nombre").value("Salón"));
@@ -46,7 +46,7 @@ class ZonaControllerTest {
 
     @Test
     void guardarPlano_valido_devuelveLaZona() throws Exception {
-        when(zonaService.guardarPlano(eq(1L), any())).thenReturn(new ZonaDto(1L, "Salón", 0, List.of()));
+        when(zonaService.guardarPlano(eq(1L), any())).thenReturn(new ZonaDto(1L, "Salón", 0, null, List.of()));
         mockMvc.perform(put("/api/zonas/1/mesas").contentType(MediaType.APPLICATION_JSON).content("[" + MESA + "]"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(1));

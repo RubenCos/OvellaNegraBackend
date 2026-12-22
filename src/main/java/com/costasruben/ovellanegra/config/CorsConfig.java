@@ -36,6 +36,8 @@ public class CorsConfig {
         config.setMaxAge(3600L); // cachea el preflight 1 hora
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", config);
+        // El TPV guarda el logo para imprimirlo sin conexión: lo lee con fetch, no solo con <img>.
+        source.registerCorsConfiguration("/uploads/**", config);
         return source;
     }
 }

@@ -1,5 +1,6 @@
 package com.costasruben.ovellanegra.controller;
 
+import com.costasruben.ovellanegra.dto.FondoPlanoRequest;
 import com.costasruben.ovellanegra.dto.MesaPlanoRequest;
 import com.costasruben.ovellanegra.dto.ZonaDto;
 import com.costasruben.ovellanegra.dto.ZonaRequest;
@@ -35,6 +36,12 @@ public class ZonaController {
     @PatchMapping("/{id}")
     public ZonaDto modificar(@PathVariable Long id, @Valid @RequestBody ZonaRequest request) {
         return zonaService.modificar(id, request);
+    }
+
+    /** Imagen del local bajo las mesas (subida antes a /api/media/planos); {"url": null} la quita. */
+    @PutMapping("/{id}/fondo")
+    public ZonaDto cambiarFondo(@PathVariable Long id, @Valid @RequestBody FondoPlanoRequest request) {
+        return zonaService.cambiarFondo(id, request.url());
     }
 
     @DeleteMapping("/{id}")

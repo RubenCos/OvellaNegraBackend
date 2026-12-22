@@ -67,6 +67,11 @@ public class Plato {
     @Column(precision = 8, scale = 2)
     private BigDecimal precioMediaRacion;
 
+    /** Sugerencia del día: sale destacado sin dejar su categoría. */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private Boolean sugerencia = false;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     @Builder.Default

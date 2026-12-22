@@ -3,6 +3,7 @@ package com.costasruben.ovellanegra.service.impl;
 
 import com.costasruben.ovellanegra.dto.MesaDto;
 import com.costasruben.ovellanegra.dto.MesaPosicionRequest;
+import com.costasruben.ovellanegra.dto.MesaQrDto;
 import com.costasruben.ovellanegra.entities.Mesa;
 import com.costasruben.ovellanegra.enums.EstadoMesa;
 import com.costasruben.ovellanegra.repository.MesaRepository;
@@ -15,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Comparator;
 import java.util.List;
 
 @Service
@@ -73,6 +75,26 @@ public class MesaServiceImpl implements MesaService {
         mesa.setPosX(request.getPosX());
         mesa.setPosY(request.getPosY());
         return toDto(mesaRepository.save(mesa));
+    }
+
+    @Override
+    @Transactional
+    public List<MesaQrDto> codigosQr() {
+        List<Mesa> mesas = mesaRepository.findAll();
+        mesas.stream().filter(m -> m.getCodigoQr() == null).forEach(Mesa::renovarCodigoQr); // las anteriores a la 1.0.11
+        return mesas.stream().sorted(Comparator.comparing(Mesa::getNumero)).map(MesaServiceImpl::qr).toList();
+    }
+
+    @Override
+    @Transactional
+    public MesaQrDto renovarQr(Long id) {
+        Mesa mesa = findById(id);
+        mesa.renovarCodigoQr();
+        return qr(mesa);
+    }
+
+    private static MesaQrDto qr(Mesa m) {
+        return new MesaQrDto(m.getId(), m.getNumero(), m.getZona() == null ? null : m.getZona().getNombre(), m.getCodigoQr());
     }
 
     // ── helpers ───────────────────────────────────────────────

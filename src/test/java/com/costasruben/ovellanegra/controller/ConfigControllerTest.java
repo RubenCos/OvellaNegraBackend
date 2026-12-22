@@ -34,6 +34,7 @@ class ConfigControllerTest {
     @Autowired private MockMvc mockMvc;
     @MockitoBean private RestauranteRepository restauranteRepository;
     @MockitoBean private CajaService cajaService;
+    @MockitoBean private com.costasruben.ovellanegra.service.MarcaService marcaService;
 
     @BeforeEach
     void fijarRestaurante() { TenantContext.set(1L); }

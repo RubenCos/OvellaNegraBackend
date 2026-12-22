@@ -439,6 +439,58 @@ class SeguridadIntegracionTest {
     }
 
     @Test
+    void marca_laCambiaElDueno_laVeElDispositivoYLaCartaPublica_yNoAdmiteImagenesDeFuera() throws Exception {
+        String logo = "/uploads/" + r.getId() + "/logos/logo-1234abcd.png";
+        String cuerpo = "{\"nombre\":\"Casa Pepe\",\"logoUrl\":\"" + logo + "\",\"color\":\"#1F6B4F\"}";
+        String camarero = entrar(camareroId, "1234");
+        mockMvc.perform(json(patch("/api/config/marca"), camarero, cuerpo)).andExpect(status().isForbidden());
+        mockMvc.perform(json(patch("/api/config/marca"), admin, cuerpo)).andExpect(status().isOk()).andExpect(jsonPath("$.logoUrl").value(logo));
+        mockMvc.perform(json(get("/api/config/marca"), dispositivo, null)).andExpect(status().isOk()).andExpect(jsonPath("$.nombre").value("Casa Pepe"));
+        mockMvc.perform(get("/api/public/" + r.getSlug() + "/marca")).andExpect(status().isOk()).andExpect(jsonPath("$.color").value("#1F6B4F"));
+        mockMvc.perform(json(get("/api/caja/hoy"), admin, null)).andExpect(jsonPath("$.restaurante").value("Casa Pepe"));
+
+        for (String malo : java.util.List.of("https://otro.example/logo.png", "/uploads/1/logos/ajeno.png", "/uploads/" + r.getId() + "/logos/../../1/x.png",
+                "javascript:alert(1)"))
+            mockMvc.perform(json(patch("/api/config/marca"), admin, "{\"nombre\":\"X\",\"logoUrl\":\"" + malo + "\"}")).andExpect(status().isBadRequest());
+        mockMvc.perform(json(patch("/api/config/marca"), admin, "{\"nombre\":\" \"}")).andExpect(status().isBadRequest());
+        mockMvc.perform(json(patch("/api/config/marca"), admin, "{\"nombre\":\"X\",\"color\":\"rojo\"}")).andExpect(status().isBadRequest());
+        // Quitar logo y color.
+        mockMvc.perform(json(patch("/api/config/marca"), admin, "{\"nombre\":\"Casa Pepe\"}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.logoUrl").isEmpty());
+        r = restauranteRepository.findById(r.getId()).orElseThrow();
+    }
+
+    @Test
+    void qrDeLasMesas_soloElDueno_estable_yRenovable() throws Exception {
+        String camarero = entrar(camareroId, "1234");
+        mockMvc.perform(json(get("/api/mesas/qr"), camarero, null)).andExpect(status().isForbidden());
+        mockMvc.perform(json(post("/api/mesas/" + mesaId + "/qr"), camarero, null)).andExpect(status().isForbidden());
+
+        // Una mesa de antes de la 1.0.11 no tiene código: se le pone al pedirlos.
+        enRestaurante(() -> { mesaRepository.findById(mesaId).orElseThrow().setCodigoQr(null); return null; });
+        String codigo = leer(mockMvc.perform(json(get("/api/mesas/qr"), admin, null)).andExpect(status().isOk()).andReturn(), "$[0].codigo");
+        assertThat(codigo).matches("[2-9a-z]{12}");
+        mockMvc.perform(json(get("/api/mesas/qr"), admin, null)).andExpect(jsonPath("$[0].codigo").value(codigo));
+        String nuevo = leer(mockMvc.perform(json(post("/api/mesas/" + mesaId + "/qr"), admin, null)).andExpect(status().isOk()).andReturn(), "$.codigo");
+        assertThat(nuevo).isNotEqualTo(codigo);
+        // Ni el TPV ni la carta pública enseñan los códigos.
+        assertThat(mockMvc.perform(json(get("/api/mesas"), camarero, null)).andReturn().getResponse().getContentAsString()).doesNotContain(nuevo);
+        assertThat(mockMvc.perform(get("/api/public/" + r.getSlug() + "/mesas")).andReturn().getResponse().getContentAsString()).doesNotContain(nuevo);
+    }
+
+    @Test
+    void fondoDelPlano_loPoneElDuenoYLoVeElTpv() throws Exception {
+        String zona = leer(mockMvc.perform(json(post("/api/zonas"), admin, "{\"nombre\":\"Terraza\"}")).andReturn(), "$.id");
+        String url = "/uploads/" + r.getId() + "/planos/local-1234abcd.webp";
+        String camarero = entrar(camareroId, "1234");
+        mockMvc.perform(json(put("/api/zonas/" + zona + "/fondo"), camarero, "{\"url\":\"" + url + "\"}")).andExpect(status().isForbidden());
+        mockMvc.perform(json(put("/api/zonas/" + zona + "/fondo"), admin, "{\"url\":\"/uploads/1/planos/x.webp\"}")).andExpect(status().isBadRequest());
+        mockMvc.perform(json(put("/api/zonas/" + zona + "/fondo"), admin, "{\"url\":\"" + url + "\"}")).andExpect(status().isOk());
+        mockMvc.perform(json(get("/api/zonas"), camarero, null)).andExpect(jsonPath("$[0].fondoUrl").value(url));
+        mockMvc.perform(json(put("/api/zonas/" + zona + "/fondo"), admin, "{}")).andExpect(status().isOk()).andExpect(jsonPath("$.fondoUrl").isEmpty());
+    }
+
+    @Test
     void openApi_esPublico() throws Exception {
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())

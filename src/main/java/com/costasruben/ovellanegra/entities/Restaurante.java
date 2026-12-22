@@ -58,6 +58,13 @@ public class Restaurante {
     @Column(length = 200)
     private String domicilio;
 
+    @Column(length = 300)
+    private String logoUrl;
+
+    /** Color de la marca, #RRGGBB. */
+    @Column(length = 7)
+    private String color;
+
     protected Restaurante() {}
 
     public Restaurante(String nombre, String slug, String codigo, String pinHash, boolean inventarioHabilitado) {
@@ -88,6 +95,12 @@ public class Restaurante {
         this.domicilio = domicilio;
     }
 
+    public void cambiarMarca(String nombre, String logoUrl, String color) {
+        this.nombre = nombre;
+        this.logoUrl = logoUrl;
+        this.color = color;
+    }
+
     public void cambiarPin(String pinHash) { this.pinHash = pinHash; }
     public boolean isArqueoCiego() { return arqueoCiego; }
     public void setArqueoCiego(boolean arqueoCiego) { this.arqueoCiego = arqueoCiego; }
@@ -106,4 +119,6 @@ public class Restaurante {
     public String getNif() { return nif; }
     public String getRazonSocial() { return razonSocial; }
     public String getDomicilio() { return domicilio; }
+    public String getLogoUrl() { return logoUrl; }
+    public String getColor() { return color; }
 }

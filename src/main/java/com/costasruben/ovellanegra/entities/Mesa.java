@@ -6,6 +6,7 @@ import jakarta.persistence.*;
 import org.hibernate.annotations.TenantId;
 import lombok.*;
 
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -17,6 +18,10 @@ import java.util.List;
 @AllArgsConstructor
 @Builder
 public class Mesa {
+
+    private static final SecureRandom AZAR = new SecureRandom();
+    /** Sin letras ni cifras que se confundan al dictarlas (0/o, 1/l/i). */
+    private static final String ALFABETO = "23456789abcdefghjkmnpqrstuvwxyz";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -57,7 +62,23 @@ public class Mesa {
     @Builder.Default
     private Boolean girada = false;
 
+    /** Lo que identifica a la mesa en su QR: al azar, para que nadie pida desde casa cambiando un número en la dirección. */
+    @Column(length = 20)
+    private String codigoQr;
+
     @OneToMany(mappedBy = "mesa", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     private List<Comanda> comandas = new ArrayList<>();
+
+    /** Un código nuevo deja sin valor el QR impreso hasta ahora. */
+    public void renovarCodigoQr() {
+        StringBuilder s = new StringBuilder();
+        for (int i = 0; i < 12; i++) s.append(ALFABETO.charAt(AZAR.nextInt(ALFABETO.length())));
+        codigoQr = s.toString();
+    }
+
+    @PrePersist
+    private void prePersist() {
+        if (codigoQr == null) renovarCodigoQr();
+    }
 }

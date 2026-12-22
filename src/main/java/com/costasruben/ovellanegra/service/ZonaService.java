@@ -69,6 +69,13 @@ public class ZonaService {
     }
 
     @Transactional
+    public ZonaDto cambiarFondo(Long id, String url) {
+        Zona z = zona(id);
+        z.setFondoUrl(Imagenes.propia(url));
+        return toDto(z);
+    }
+
+    @Transactional
     public void borrar(Long id) {
         Zona z = zona(id);
         if (mesaRepository.existsByZonaId(id))
@@ -146,7 +153,7 @@ public class ZonaService {
     }
 
     private ZonaDto toDto(Zona z) {
-        return new ZonaDto(z.getId(), z.getNombre(), z.getOrden(),
+        return new ZonaDto(z.getId(), z.getNombre(), z.getOrden(), z.getFondoUrl(),
                 mesaRepository.findByZonaIdOrderByNumeroAsc(z.getId()).stream().map(MesaServiceImpl::toDto).toList());
     }
 }

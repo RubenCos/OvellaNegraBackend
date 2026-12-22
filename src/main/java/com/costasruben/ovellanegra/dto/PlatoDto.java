@@ -18,6 +18,7 @@ public class PlatoDto {
     private Boolean disponible;
     private String imagenUrl;
     private String subcategoria;
+    private Boolean sugerencia;        // del día: sale destacado sin dejar su categoría
     private Responsable responsable;   // ← nuevo
     private Set<Alergeno> alergenos;
     private BigDecimal racionesDisponibles;

@@ -2,10 +2,13 @@ package com.costasruben.ovellanegra.controller;
 
 import com.costasruben.ovellanegra.dto.CajaConfigDto;
 import com.costasruben.ovellanegra.dto.DatosFiscalesDto;
+import com.costasruben.ovellanegra.dto.MarcaDto;
+import com.costasruben.ovellanegra.dto.MarcaRequest;
 import com.costasruben.ovellanegra.dto.ModulosConfigDto;
 import com.costasruben.ovellanegra.entities.Restaurante;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
 import com.costasruben.ovellanegra.service.CajaService;
+import com.costasruben.ovellanegra.service.MarcaService;
 import com.costasruben.ovellanegra.tenant.TenantContext;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.validation.Valid;
@@ -23,13 +26,15 @@ public class ConfigController {
 
     private final RestauranteRepository restauranteRepository;
     private final CajaService cajaService;
+    private final MarcaService marcaService;
 
     private final String urlQr;
 
     public ConfigController(RestauranteRepository restauranteRepository, CajaService cajaService,
-                            @Value("${verifactu.url-qr}") String urlQr) {
+                            MarcaService marcaService, @Value("${verifactu.url-qr}") String urlQr) {
         this.restauranteRepository = restauranteRepository;
         this.cajaService = cajaService;
+        this.marcaService = marcaService;
         this.urlQr = urlQr;
     }
 
@@ -38,6 +43,18 @@ public class ConfigController {
     public DatosFiscalesDto fiscal() {
         Restaurante r = restauranteActual();
         return new DatosFiscalesDto(r.getNif(), r.getRazonSocial(), r.getDomicilio(), urlQr);
+    }
+
+    /** GET /api/config/marca — nombre, logo y color. También un dispositivo sin nadie dentro. */
+    @GetMapping("/marca")
+    public MarcaDto marca() {
+        return marcaService.obtener();
+    }
+
+    /** PATCH /api/config/marca — solo ADMIN. */
+    @PatchMapping("/marca")
+    public MarcaDto guardarMarca(@Valid @RequestBody MarcaRequest request) {
+        return marcaService.guardar(request);
     }
 
     /** GET /api/config/modules */

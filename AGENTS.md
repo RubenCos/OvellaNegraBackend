@@ -42,6 +42,11 @@ Paquete base: `com.costasruben.ovellanegra`.
 - El restaurante sale de `TenantContext`, nunca del cuerpo ni de un parámetro. Las excepciones son `/api/public/{slug}` y `/api/plataforma/**`.
 - Sin petición HTTP (tareas `@Scheduled`) o para actuar sobre otro restaurante, usa `TenantRunner.enTenant(id, ...)`. `TenantContext.set` solo no basta si ya hay una sesión de Hibernate abierta.
 
+### Imágenes
+- `/uploads` es público. `MediaController` decide la extensión por el contenido; no aceptes más tipos sin pensar en qué ejecuta el navegador.
+- Una URL de imagen que venga del cliente y se enseñe en público pasa por `Imagenes.propia`.
+- El código del QR de una mesa (`Mesa.codigoQr`) solo lo ve el dueño: no va en `MesaDto`.
+
 ### Bloqueos
 - Lo que toca la cuenta de una mesa (pedir, sacar la cuenta, cobrar, anular) empieza con `mesaRepository.bloquear`. Lo que numera, encadena, devuelve o cierra caja usa `restauranteRepository.bloquear`.
 - Si hacen falta los dos, siempre en el mismo orden: **mesa y después restaurante**. Al revés hay interbloqueo.

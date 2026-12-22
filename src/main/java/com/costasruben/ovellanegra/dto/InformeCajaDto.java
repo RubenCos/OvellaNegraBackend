@@ -13,6 +13,11 @@ import java.util.List;
  */
 @Data
 public class InformeCajaDto {
+    /** Quién emite el informe. Queda congelado con el Z, aunque luego cambie. */
+    private String restaurante;
+    private String razonSocial;
+    private String nif;
+
     private LocalDateTime desde;
     private LocalDateTime hasta;
     private List<PagoLogDto> pagos;

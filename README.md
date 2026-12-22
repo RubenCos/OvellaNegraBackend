@@ -6,8 +6,8 @@
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.0-brightgreen?logo=springboot)](#)
 [![MySQL](https://img.shields.io/badge/MySQL-8-4479A1?logo=mysql&logoColor=white)](#)
 [![WebSocket](https://img.shields.io/badge/WebSocket-STOMP%2FSockJS-blue)](#)
-[![Tests](https://img.shields.io/badge/tests-384-success)](#testing)
-[![Version](https://img.shields.io/badge/version-1.0.10-informational)](#)
+[![Tests](https://img.shields.io/badge/tests-387-success)](#testing)
+[![Version](https://img.shields.io/badge/version-1.0.11-informational)](#)
 
 ---
 
@@ -22,6 +22,7 @@ El repositorio contiene el **backend** (Spring Boot). El **frontend** —backoff
 ## Funcionalidades
 
 **📱 Carta digital (cliente, por mesa vía QR)**
+- Nombre, logo y color del local (`GET /api/public/{slug}/marca`), fotos y sugerencias del día (`sugerencia` en el plato: sale destacado sin dejar su categoría).
 - Navegación por categorías, alérgenos visibles por plato, ración entera o media con precio propio.
 - Pedido directo desde el móvil, sin app ni registro — la mesa identifica la sesión.
 - Seguimiento en vivo de "mis pedidos" (estado por línea: pendiente → en preparación → lista).
@@ -148,7 +149,14 @@ El acceso tiene tres niveles, cada uno con su tipo de JWT (claim `typ`):
 - `GET /api/zonas` devuelve cada zona con sus mesas (número, plazas, `forma` `REDONDA`/`RECTANGULAR`, `girada`, `posX`/`posY` en % del lienzo).
 - `PUT /api/zonas/{id}/mesas` guarda el plano entero de una zona en una transacción: crea las mesas sin id, actualiza las demás y quita las que faltan. Una mesa con pedidos o tickets no se quita (`409`).
 - El número de mesa es único en todo el restaurante, porque el cobro y la carta QR buscan las mesas por número.
+- `PUT /api/zonas/{id}/fondo {url}` pone una imagen del local debajo de las mesas (subida antes a `POST /api/media/planos`).
+- **QR de las mesas** (ADMIN): `GET /api/mesas/qr` da el código al azar de cada mesa, y su carta se abre en `/c/{slug}/m/{codigo}`. `POST /api/mesas/{id}/qr` lo cambia y el impreso deja de valer.
 - Al dar de alta un restaurante se crea la zona "Sala".
+
+## Imagen del restaurante
+
+- `GET /api/config/marca` devuelve nombre, logo y color, también a un dispositivo sin nadie dentro. `PATCH` los cambia (ADMIN). El informe X y el Z llevan el nombre, la razón social y el NIF de ese momento.
+- `POST /api/media/{tipo}` (`platos`, `ingredientes`, `logos`, `planos`) acepta solo JPG, PNG y WebP, comprobado por el contenido y no por la extensión: los ficheros se sirven en abierto y un SVG puede llevar código. Cada subida tiene un nombre único. El logo y los planos tienen que ser imágenes subidas por el propio restaurante.
 
 ## Modo sin conexión
 
@@ -239,7 +247,7 @@ El operador del SaaS entra con `POST /api/plataforma/login {usuario, password}` 
 
 ## Testing
 
-384 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, el arqueo ciego, la numeración de los Z por restaurante, la anulación de platos por rol, la cuenta a partes iguales, cuatro TPV sacando la cuenta a la vez (un solo ticket), el circuito de cocina (cursos, empezar, despachar, servir y marchar), la idempotencia y la numeración de tickets, el cobro sin conexión reenviado, el CORS en los 401 y 403, `PlataformaIntegracionTest` que suspender o revocar corta los tokens ya emitidos, y `VerifactuIntegracionTest` el cobro con su registro, las devoluciones parcial y total con sus rectificativas y la caja, los descuentos y la mesa invitada, dos cobros a la vez formando una sola cadena, la factura completa, el canje, la corrección, las anulaciones y el reenvío de un rechazado contra el simulador. La huella se prueba con los ejemplos oficiales de la AEAT y el XML de los envíos se valida con sus XSD (`src/test/resources/verifactu`), también en `SimuladorAeat`, el servicio SOAP de pruebas con el que se prueba el envío: recuerda qué facturas tiene y rechaza las combinaciones que la AEAT no admite. Cobertura deliberada de casos positivos y negativos.
+387 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, el arqueo ciego, la numeración de los Z por restaurante, la anulación de platos por rol, la cuenta a partes iguales, cuatro TPV sacando la cuenta a la vez (un solo ticket), el circuito de cocina (cursos, empezar, despachar, servir y marchar), la idempotencia y la numeración de tickets, el cobro sin conexión reenviado, el CORS en los 401 y 403, `PlataformaIntegracionTest` que suspender o revocar corta los tokens ya emitidos, y `VerifactuIntegracionTest` el cobro con su registro, las devoluciones parcial y total con sus rectificativas y la caja, los descuentos y la mesa invitada, dos cobros a la vez formando una sola cadena, la factura completa, el canje, la corrección, las anulaciones y el reenvío de un rechazado contra el simulador. La huella se prueba con los ejemplos oficiales de la AEAT y el XML de los envíos se valida con sus XSD (`src/test/resources/verifactu`), también en `SimuladorAeat`, el servicio SOAP de pruebas con el que se prueba el envío: recuerda qué facturas tiene y rechaza las combinaciones que la AEAT no admite. Cobertura deliberada de casos positivos y negativos.
 
 Requiere un MySQL local con la base `restaurante_db` y las credenciales en `env.properties`.
 

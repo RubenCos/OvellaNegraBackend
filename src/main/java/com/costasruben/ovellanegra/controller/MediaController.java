@@ -9,10 +9,10 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -22,12 +22,12 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class MediaController {
 
-    private static final Set<String> TIPOS_PERMITIDOS = Set.of("platos", "ingredientes");
+    private static final Set<String> TIPOS_PERMITIDOS = Set.of("platos", "ingredientes", "logos", "planos");
 
     @Value("${app.upload-dir:uploads}")
     private String uploadDir;
 
-    /** POST /api/media/{tipo} (multipart, campo "file") — tipo: platos | ingredientes */
+    /** POST /api/media/{tipo} (multipart, campo "file") — tipo: platos | ingredientes | logos | planos */
     @PostMapping("/{tipo}")
     public Map<String, String> subir(@PathVariable String tipo, @RequestParam("file") MultipartFile file) {
         if (!TIPOS_PERMITIDOS.contains(tipo)) {
@@ -36,50 +36,46 @@ public class MediaController {
         if (file.isEmpty()) {
             throw new RestauranteException("El archivo está vacío");
         }
-        String contentType = file.getContentType();
-        if (contentType == null || !contentType.startsWith("image/")) {
-            throw new RestauranteException("El archivo debe ser una imagen");
-        }
-
-        String nombreArchivo = sanearNombreArchivo(file.getOriginalFilename());
         String restaurante = String.valueOf(TenantContext.requerido());
-
         try {
-            // Una carpeta por restaurante: dos clientes con "tortilla.jpg" no se pisan.
+            String nombreArchivo = nombreUnico(file.getOriginalFilename(), extension(file));
+            // Una carpeta por restaurante.
             Path carpeta = Paths.get(uploadDir, restaurante, tipo).toAbsolutePath();
             Files.createDirectories(carpeta);
-            // Copy explícito con REPLACE_EXISTING: si ya hay un archivo con ese
-            // nombre (misma foto subida de nuevo, o nombre repetido entre
-            // platos), se sobrescribe en vez de fallar.
             try (InputStream in = file.getInputStream()) {
-                Files.copy(in, carpeta.resolve(nombreArchivo), StandardCopyOption.REPLACE_EXISTING);
+                Files.copy(in, carpeta.resolve(nombreArchivo));
             }
+            return Map.of("url", "/uploads/" + restaurante + "/" + tipo + "/" + nombreArchivo);
         } catch (IOException e) {
             throw new RestauranteException("No se pudo guardar la imagen: " + e.getMessage());
         }
-
-        return Map.of("url", "/uploads/" + restaurante + "/" + tipo + "/" + nombreArchivo);
     }
 
     /**
-     * Conserva el nombre real del archivo (para que sea reconocible en la
-     * carpeta) pero se queda solo con el nombre final —sin ruta— y sustituye
-     * cualquier carácter que no sea alfanumérico/punto/guion, evitando así
-     * path traversal (ej. "../../evil.jpg") o nombres con caracteres raros.
-     * Si tras sanear no queda un nombre usable, cae a un UUID.
+     * La extensión sale del contenido, no de lo que diga quien la sube: estos ficheros se sirven en
+     * abierto, y un SVG o un HTML disfrazado de foto podría llevar código.
      */
-    private String sanearNombreArchivo(String nombreOriginal) {
-        String nombre = nombreOriginal == null ? "" : Paths.get(nombreOriginal).getFileName().toString();
-        nombre = nombre.replaceAll("[^a-zA-Z0-9._-]", "_");
-        if (nombre.isBlank() || nombre.equals(".") || nombre.equals("..")) {
-            nombre = UUID.randomUUID() + extraerExtension(nombreOriginal);
+    private static String extension(MultipartFile file) throws IOException {
+        byte[] b = new byte[12];
+        int n;
+        try (InputStream in = file.getInputStream()) {
+            n = in.readNBytes(b, 0, b.length);
         }
-        return nombre;
+        String cabecera = new String(b, 0, n, StandardCharsets.ISO_8859_1);
+        if (cabecera.startsWith("\u00FF\u00D8\u00FF")) return ".jpg";
+        if (cabecera.startsWith("\u0089PNG")) return ".png";
+        if (cabecera.startsWith("RIFF") && cabecera.startsWith("WEBP", 8)) return ".webp";
+        throw new RestauranteException("La imagen tiene que ser JPG, PNG o WebP.");
     }
 
-    private String extraerExtension(String nombreOriginal) {
-        if (nombreOriginal == null) return "";
-        int idx = nombreOriginal.lastIndexOf('.');
-        return idx >= 0 ? nombreOriginal.substring(idx) : "";
+    /**
+     * El nombre original, para reconocerla en la carpeta, sin ruta ni caracteres raros (evita salir de ella)
+     * y con un final al azar: dos platos con «foto.jpg» no se pisan, y un logo nuevo no sale de la caché.
+     */
+    private static String nombreUnico(String original, String extension) {
+        String nombre = original == null ? "" : original.replaceAll(".*[/\\\\]", "").replaceAll("\\.[^.]*$", "")
+                .replaceAll("[^a-zA-Z0-9_-]", "_");
+        if (nombre.length() > 60) nombre = nombre.substring(0, 60);
+        return (nombre.isBlank() ? "imagen" : nombre) + "-" + UUID.randomUUID().toString().substring(0, 8) + extension;
     }
 }

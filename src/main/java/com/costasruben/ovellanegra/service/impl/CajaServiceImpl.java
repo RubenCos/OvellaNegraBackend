@@ -178,6 +178,10 @@ public class CajaServiceImpl implements CajaService {
         BigDecimal salidas = sumaMovimientos(movimientos, TipoMovimiento.SALIDA);
 
         InformeCajaDto dto = new InformeCajaDto();
+        Restaurante r = restauranteActual();
+        dto.setRestaurante(r.getNombre());
+        dto.setRazonSocial(r.getRazonSocial());
+        dto.setNif(r.getNif());
         dto.setDesde(desde);
         dto.setHasta(hasta);
         dto.setPagos(pagos.stream().map(this::toPagoLogDto).toList());

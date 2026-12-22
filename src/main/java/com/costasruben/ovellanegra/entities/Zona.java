@@ -22,6 +22,10 @@ public class Zona {
     @Column(nullable = false)
     private int orden;
 
+    /** Imagen del local que se ve debajo de las mesas. */
+    @Column(length = 300)
+    private String fondoUrl;
+
     protected Zona() {}
 
     public Zona(String nombre, int orden) {
@@ -34,4 +38,6 @@ public class Zona {
     public void setNombre(String nombre) { this.nombre = nombre; }
     public int getOrden() { return orden; }
     public void setOrden(int orden) { this.orden = orden; }
+    public String getFondoUrl() { return fondoUrl; }
+    public void setFondoUrl(String fondoUrl) { this.fondoUrl = fondoUrl; }
 }

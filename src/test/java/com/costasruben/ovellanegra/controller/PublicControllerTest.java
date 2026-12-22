@@ -32,6 +32,7 @@ class PublicControllerTest {
     @Autowired private MockMvc mockMvc;
     @MockitoBean private PlatoService platoService;
     @MockitoBean private MesaService mesaService;
+    @MockitoBean private com.costasruben.ovellanegra.service.MarcaService marcaService;
     @MockitoBean private ComandaService comandaService;
 
     @Test

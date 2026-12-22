@@ -3,6 +3,7 @@ package com.costasruben.ovellanegra.controller;
 
 import com.costasruben.ovellanegra.dto.MesaDto;
 import com.costasruben.ovellanegra.dto.MesaPosicionRequest;
+import com.costasruben.ovellanegra.dto.MesaQrDto;
 import com.costasruben.ovellanegra.enums.EstadoMesa;
 import com.costasruben.ovellanegra.service.MesaService;
 import jakarta.validation.Valid;
@@ -23,6 +24,18 @@ public class MesaController {
     @GetMapping
     public List<MesaDto> listar() {
         return mesaService.listarTodas();
+    }
+
+    /** GET /api/mesas/qr — el código del QR de cada mesa. ADMIN. */
+    @GetMapping("/qr")
+    public List<MesaQrDto> codigosQr() {
+        return mesaService.codigosQr();
+    }
+
+    /** POST /api/mesas/{id}/qr — cambia el código de una mesa: el QR impreso deja de valer. ADMIN. */
+    @PostMapping("/{id}/qr")
+    public MesaQrDto renovarQr(@PathVariable Long id) {
+        return mesaService.renovarQr(id);
     }
 
     @GetMapping("/{id}")

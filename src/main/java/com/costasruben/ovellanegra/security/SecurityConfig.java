@@ -61,10 +61,13 @@ public class SecurityConfig {
                         // Un dispositivo sin nadie dentro solo puede mostrar quién entra y validar el PIN.
                         .requestMatchers("/api/auth/empleado", "/api/dispositivo/**").hasRole("DISPOSITIVO")
                         .requestMatchers("/api/empleados/**", "/api/dispositivos/**").hasRole("ADMIN")
+                        .requestMatchers("/api/mesas/qr", "/api/mesas/*/qr").hasRole("ADMIN")
+                        // El nombre y el logo se ven antes de meter el PIN.
+                        .requestMatchers(HttpMethod.GET, "/api/config/marca").hasAnyRole("ADMIN", "EMPLEADO", "DISPOSITIVO")
                         .requestMatchers(HttpMethod.GET, "/api/zonas/**").hasAnyRole("ADMIN", "EMPLEADO")
                         .requestMatchers("/api/zonas/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/caja/cierre", "/api/caja/movimientos").hasAnyRole("ADMIN", "ENCARGADO")
-                        .requestMatchers(HttpMethod.PATCH, "/api/config/caja").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PATCH, "/api/config/caja", "/api/config/marca").hasRole("ADMIN")
                         // El canje por una completa lo hace quien cobra: el cliente la pide con la cuenta en la mano.
                         .requestMatchers(HttpMethod.POST, "/api/cobro/tickets/*/completa").hasAnyRole("ADMIN", "EMPLEADO")
                         // Descuentos, facturas emitidas, devoluciones y anulaciones: solo quien responde de la caja.

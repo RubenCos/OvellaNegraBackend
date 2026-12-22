@@ -2,10 +2,12 @@ package com.costasruben.ovellanegra.controller;
 
 import com.costasruben.ovellanegra.dto.ComandaDto;
 import com.costasruben.ovellanegra.dto.CrearComandaRequest;
+import com.costasruben.ovellanegra.dto.MarcaDto;
 import com.costasruben.ovellanegra.dto.MesaDto;
 import com.costasruben.ovellanegra.dto.PlatoDto;
 import com.costasruben.ovellanegra.enums.CategoriaPlato;
 import com.costasruben.ovellanegra.service.ComandaService;
+import com.costasruben.ovellanegra.service.MarcaService;
 import com.costasruben.ovellanegra.service.MesaService;
 import com.costasruben.ovellanegra.service.PlatoService;
 import jakarta.validation.Valid;
@@ -25,11 +27,20 @@ public class PublicController {
     private final PlatoService platoService;
     private final MesaService mesaService;
     private final ComandaService comandaService;
+    private final MarcaService marcaService;
 
-    public PublicController(PlatoService platoService, MesaService mesaService, ComandaService comandaService) {
+    public PublicController(PlatoService platoService, MesaService mesaService, ComandaService comandaService,
+                            MarcaService marcaService) {
         this.platoService = platoService;
         this.mesaService = mesaService;
         this.comandaService = comandaService;
+        this.marcaService = marcaService;
+    }
+
+    /** Nombre, logo y color del local, para la cabecera de la carta. */
+    @GetMapping("/marca")
+    public MarcaDto marca() {
+        return marcaService.obtener();
     }
 
     @GetMapping("/carta")
