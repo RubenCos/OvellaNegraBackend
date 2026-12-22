@@ -7,6 +7,7 @@ import java.util.Optional;
 
 import com.costasruben.ovellanegra.dto.ComandaDto;
 import com.costasruben.ovellanegra.dto.CrearComandaRequest;
+import com.costasruben.ovellanegra.dto.LineaComandaDto;
 import com.costasruben.ovellanegra.enums.EstadoComanda;
 import com.costasruben.ovellanegra.enums.EstadoLinea;
 import com.costasruben.ovellanegra.enums.Responsable;
@@ -32,6 +33,17 @@ public interface ComandaService {
      * "servida en mesa" y no implica que se haya cobrado.
      */
     ComandaDto marcarPagada(Long comandaId);
+
+    /**
+     * Cierra una venta rápida al cobrarla: lo de barra se da por servido y lo de cocina sigue en su pantalla hasta
+     * que se recoge.
+     *
+     * @param yaServida se cobró sin conexión y se sube ahora: todo salió hace rato
+     */
+    void cerrarVentaRapida(Long comandaId, boolean yaServida);
+
+    /** Lo que costaría un pedido y cómo se leería, con las mismas comprobaciones que al hacerlo. No guarda nada. */
+    List<LineaComandaDto> presupuestar(List<CrearComandaRequest.LineaRequest> lineas);
 
     /**
      * Cambia el estado de una línea individual y recalcula el estado

@@ -3,6 +3,7 @@ package com.costasruben.ovellanegra.service;
 import com.costasruben.ovellanegra.dto.CartaEvento;
 import com.costasruben.ovellanegra.dto.ComandaDto;
 import com.costasruben.ovellanegra.dto.MesaEvento;
+import com.costasruben.ovellanegra.dto.PedidoMesaDto;
 import com.costasruben.ovellanegra.entities.Mesa;
 import com.costasruben.ovellanegra.entities.Plato;
 import com.costasruben.ovellanegra.tenant.TenantContext;
@@ -13,7 +14,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 /**
  * Único punto que publica por WebSocket. Todos los tópicos llevan el id del restaurante:
- * /topic/{rid}/cocina, /topic/{rid}/mesa/{mesaId}, /topic/{rid}/carta y /topic/{rid}/sala.
+ * /topic/{rid}/cocina, /topic/{rid}/mesa/{mesaId}, /topic/{rid}/carta, /topic/{rid}/sala
+ * y /topic/{rid}/pedidos.
  * <p>
  * Dentro de una transacción el aviso sale después del commit: así quien lo recibe y recarga
  * ya ve los datos nuevos, y si la transacción se deshace no se avisa de nada.
@@ -41,6 +43,11 @@ public class TiempoRealPublisher {
     public void mesa(Mesa mesa) {
         enviar(base() + "/sala", new MesaEvento(mesa.getId(), mesa.getNumero(),
                 mesa.getZona() == null ? null : mesa.getZona().getId(), mesa.getEstado()));
+    }
+
+    /** Un pedido nuevo desde un móvil, o uno que otro TPV acaba de atender. */
+    public void pedido(PedidoMesaDto dto) {
+        enviar(base() + "/pedidos", dto);
     }
 
     private static String base() {

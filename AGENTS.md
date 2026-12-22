@@ -64,6 +64,14 @@ Paquete base: `com.costasruben.ovellanegra`.
 - El formato de la huella y del XML lo fija la AEAT. `VerifactuXmlTest` lo comprueba con sus ejemplos oficiales y sus XSD, y `SimuladorAeat` aplica sus reglas de alta, subsanación y anulación: si fallan, lo que está mal es el código, no el test.
 - Un cierre Z es inmutable: guarda una copia del informe.
 
+### Pedidos desde el móvil
+- Lo público (`/api/public`) nunca crea comandas ni enseña las de una mesa: un pedido es un `PedidoMesa` hasta que el personal lo acepta. Quien pide se identifica con `Mesa.codigoQr`, nunca con el id o el número.
+- Por WebSocket, sin login solo se escucha `/carta`.
+
+### Barra
+- Las mesas con número desde `Mesa.PRIMERA_BARRA` son las de la venta rápida. No llevan zona ni QR. Lo que recorra mesas tiene que decidir si las quiere (`esBarra`).
+- Una comanda de barra puede estar cobrada y seguir en cocina (`porRecoger`).
+
 ### Menú del día
 - Un menú es un `Plato` de la categoría `MENU` más sus `MenuPlato`. Al pedirlo salen una línea que se cobra (`LineaComanda.esMenu`) y las de sus platos, a 0 € (`esDeMenu`), unidas por `menuGrupo`.
 - Lo que sume, cobre, descuente o devuelva trabaja con `CobroServiceImpl.cobrables`; lo de cocina, con los platos. Una cosa nueva sobre líneas tiene que decidir cuál de las dos quiere.

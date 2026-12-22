@@ -15,6 +15,7 @@ import java.util.Optional;
 
 public interface MesaRepository extends JpaRepository<Mesa, Long> {
     Optional<Mesa> findByNumero(Integer numero);
+    Optional<Mesa> findByCodigoQr(String codigoQr);
     List<Mesa> findByEstado(EstadoMesa estado);
     List<Mesa> findByZonaIdOrderByNumeroAsc(Long zonaId);
     boolean existsByZonaId(Long zonaId);
@@ -31,6 +32,10 @@ public interface MesaRepository extends JpaRepository<Mesa, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select m from Mesa m where m.numero = :numero")
     Optional<Mesa> bloquearPorNumero(@Param("numero") Integer numero);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select m from Mesa m where m.codigoQr = :codigo")
+    Optional<Mesa> bloquearPorCodigo(@Param("codigo") String codigo);
 
     /** Mesas ocupadas o pendientes de cobro, con su zona, por número. */
     @Query("select m from Mesa m left join fetch m.zona where m.estado <> :libre order by m.numero")

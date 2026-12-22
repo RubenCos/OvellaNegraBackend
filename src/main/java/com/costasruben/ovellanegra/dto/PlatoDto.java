@@ -19,6 +19,7 @@ public class PlatoDto {
     private String imagenUrl;
     private String subcategoria;
     private Boolean sugerencia;        // del día: sale destacado sin dejar su categoría
+    private Boolean accesoDirecto;     // en los accesos directos de la barra
     private Responsable responsable;   // ← nuevo
     private Set<Alergeno> alergenos;
     private Set<Long> grupoIds;        // grupos de extras propios; los que son para todos no salen aquí

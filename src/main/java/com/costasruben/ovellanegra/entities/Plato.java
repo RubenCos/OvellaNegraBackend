@@ -76,6 +76,11 @@ public class Plato {
     @Builder.Default
     private Boolean sugerencia = false;
 
+    /** Sale en los accesos directos de la venta rápida: el café, la caña. */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private Boolean accesoDirecto = false;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     @Builder.Default

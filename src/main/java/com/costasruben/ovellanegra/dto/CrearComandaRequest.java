@@ -7,6 +7,7 @@ import com.costasruben.ovellanegra.enums.TamanoRacion;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -52,12 +53,14 @@ public class CrearComandaRequest {
         /** Null se trata como ENTERA. */
         private TamanoRacion tamano;
 
+        @Size(max = 200)
         private String observaciones;
 
         /** Null: según la categoría del plato. Se ignora en lo que prepara la barra. */
         private Curso curso;
 
         /** Extras elegidos (ids de opción). Su suplemento lo suma el servidor. */
+        @Size(max = 50)
         private List<Long> opcionIds;
 
         /** Alergias de quien lo va a comer: cocina las ve destacadas. */
@@ -65,6 +68,7 @@ public class CrearComandaRequest {
 
         /** Si el plato es un menú del día, qué se ha elegido de cada parte. */
         @Valid
+        @Size(max = 10)
         private List<EleccionMenu> menu;
     }
 
@@ -76,8 +80,11 @@ public class CrearComandaRequest {
         @NotNull
         private Long platoId;
 
+        @Size(max = 50)
         private List<Long> opcionIds;
         private Set<Alergeno> alergias;
+
+        @Size(max = 200)
         private String observaciones;
     }
 }

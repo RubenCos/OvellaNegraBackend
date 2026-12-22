@@ -82,12 +82,14 @@ class StompTenantInterceptorTest {
     }
 
     @Test
-    void publica_puedeSuscribirseACartaYMesaPeroNoACocina() {
+    void publica_soloPuedeSuscribirseALaCarta() {
         Map<String, Object> s = sesionPublica(3L);
         interceptor.preSend(frame(StompCommand.SUBSCRIBE, s, "/topic/3/carta", null, null), null);
-        interceptor.preSend(frame(StompCommand.SUBSCRIBE, s, "/topic/3/mesa/7", null, null), null);
-        assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.SUBSCRIBE, s, "/topic/3/cocina", null, null), null))
-                .isInstanceOf(MessagingException.class);
+        // Con el canal de una mesa vería lo que piden en ella, y su número lo sabe cualquiera.
+        for (String canal : java.util.List.of("mesa/7", "cocina", "pedidos"))
+            assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.SUBSCRIBE, s, "/topic/3/" + canal, null, null), null))
+                    .isInstanceOf(MessagingException.class);
+        interceptor.preSend(frame(StompCommand.SUBSCRIBE, sesionPersonal(3L), "/topic/3/pedidos", null, null), null);
     }
 
     @Test

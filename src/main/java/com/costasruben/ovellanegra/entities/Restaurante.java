@@ -65,6 +65,10 @@ public class Restaurante {
     @Column(length = 7)
     private String color;
 
+    /** Los clientes pueden pedir con el QR de su mesa. Lo activa el dueño. */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean pedidosMesa;
+
     protected Restaurante() {}
 
     public Restaurante(String nombre, String slug, String codigo, String pinHash, boolean inventarioHabilitado) {
@@ -102,6 +106,8 @@ public class Restaurante {
     }
 
     public void cambiarPin(String pinHash) { this.pinHash = pinHash; }
+    public boolean isPedidosMesa() { return pedidosMesa; }
+    public void setPedidosMesa(boolean pedidosMesa) { this.pedidosMesa = pedidosMesa; }
     public boolean isArqueoCiego() { return arqueoCiego; }
     public void setArqueoCiego(boolean arqueoCiego) { this.arqueoCiego = arqueoCiego; }
 

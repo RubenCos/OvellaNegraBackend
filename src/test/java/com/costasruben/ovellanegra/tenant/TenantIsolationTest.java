@@ -80,18 +80,16 @@ class TenantIsolationTest {
 
     @Test
     void rutaPublica_devuelveLaMesaDeSuRestaurante() throws Exception {
-        mockMvc.perform(get("/api/public/" + a.getSlug() + "/mesas/numero/1"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(mesaA));
-        mockMvc.perform(get("/api/public/" + b.getSlug() + "/mesas"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].id").value(mesaB));
+        String deA = comoRestaurante(a, () -> mesaRepository.findById(mesaA).orElseThrow().getCodigoQr());
+        mockMvc.perform(get("/api/public/" + a.getSlug() + "/mesa/" + deA)).andExpect(status().isOk()).andExpect(jsonPath("$.numero").value(1));
+        mockMvc.perform(get("/api/public/" + b.getSlug() + "/mesa/" + deA)).andExpect(status().isNotFound());
     }
 
     @Test
     void rutaPublica_noPuedePedirEnUnaMesaDeOtroRestaurante() throws Exception {
-        mockMvc.perform(post("/api/public/" + a.getSlug() + "/comandas").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"mesaId\":" + mesaB + ",\"lineas\":[{\"platoId\":1,\"cantidad\":1}]}"))
+        String deB = comoRestaurante(b, () -> mesaRepository.findById(mesaB).orElseThrow().getCodigoQr());
+        mockMvc.perform(post("/api/public/" + a.getSlug() + "/mesa/" + deB + "/pedidos").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lineas\":[{\"platoId\":1,\"cantidad\":1}]}"))
                 .andExpect(status().isNotFound());
     }
 

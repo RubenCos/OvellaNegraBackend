@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>CONNECT con {@code Authorization: Bearer <jwt>} → sesión de personal del restaurante del token.</li>
  *   <li>CONNECT con {@code restaurante: <slug>} → sesión pública (carta en mesa) de ese restaurante.</li>
- *   <li>SUBSCRIBE solo a /topic/{rid}/... del propio restaurante; las públicas, solo a /carta y /mesa/{id} (no a /cocina ni /sala).</li>
+ *   <li>SUBSCRIBE solo a /topic/{rid}/... del propio restaurante; las públicas, solo a /carta.</li>
  *   <li>SEND (a /app/...) solo desde sesiones de personal.</li>
  *   <li>Un restaurante suspendido no conecta, ni se suscribe, ni envía. Las suscripciones
  *       ya abiertas siguen recibiendo hasta que el cliente reconecte.</li>
@@ -35,7 +35,7 @@ public class StompTenantInterceptor implements ExecutorChannelInterceptor {
 
     static final String ATTR_RID = "rid";
     static final String ATTR_PUBLICA = "publica";
-    private static final Pattern TOPICO = Pattern.compile("^/topic/(\\d+)/(cocina|sala|carta|mesa/\\d+)$");
+    private static final Pattern TOPICO = Pattern.compile("^/topic/(\\d+)/(cocina|sala|carta|pedidos|mesa/\\d+)$");
 
     private final JwtService jwtService;
     private final RestauranteRepository restauranteRepository;
@@ -110,7 +110,8 @@ public class StompTenantInterceptor implements ExecutorChannelInterceptor {
         if (!sesion.get(ATTR_RID).equals(Long.valueOf(m.group(1))))
             throw new MessagingException("Suscripción a otro restaurante: " + destino);
         String canal = m.group(2);
-        if (Boolean.TRUE.equals(sesion.get(ATTR_PUBLICA)) && (canal.equals("cocina") || canal.equals("sala")))
+        // Sin login solo se ven los cambios de la carta: lo de una mesa lo vería cualquiera que supiera su número.
+        if (Boolean.TRUE.equals(sesion.get(ATTR_PUBLICA)) && !canal.equals("carta"))
             throw new MessagingException("La carta pública no puede suscribirse a " + canal);
     }
 

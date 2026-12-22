@@ -5,10 +5,12 @@ import com.costasruben.ovellanegra.dto.DatosFiscalesDto;
 import com.costasruben.ovellanegra.dto.MarcaDto;
 import com.costasruben.ovellanegra.dto.MarcaRequest;
 import com.costasruben.ovellanegra.dto.ModulosConfigDto;
+import com.costasruben.ovellanegra.dto.PedidosConfigDto;
 import com.costasruben.ovellanegra.entities.Restaurante;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
 import com.costasruben.ovellanegra.service.CajaService;
 import com.costasruben.ovellanegra.service.MarcaService;
+import com.costasruben.ovellanegra.service.PedidoMesaService;
 import com.costasruben.ovellanegra.tenant.TenantContext;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.validation.Valid;
@@ -27,14 +29,16 @@ public class ConfigController {
     private final RestauranteRepository restauranteRepository;
     private final CajaService cajaService;
     private final MarcaService marcaService;
+    private final PedidoMesaService pedidos;
 
     private final String urlQr;
 
     public ConfigController(RestauranteRepository restauranteRepository, CajaService cajaService,
-                            MarcaService marcaService, @Value("${verifactu.url-qr}") String urlQr) {
+                            MarcaService marcaService, PedidoMesaService pedidos, @Value("${verifactu.url-qr}") String urlQr) {
         this.restauranteRepository = restauranteRepository;
         this.cajaService = cajaService;
         this.marcaService = marcaService;
+        this.pedidos = pedidos;
         this.urlQr = urlQr;
     }
 
@@ -67,6 +71,18 @@ public class ConfigController {
     @GetMapping("/caja")
     public CajaConfigDto caja() {
         return cajaService.obtenerConfig();
+    }
+
+    /** GET /api/config/pedidos — si se puede pedir desde la mesa. */
+    @GetMapping("/pedidos")
+    public PedidosConfigDto pedidos() {
+        return pedidos.config();
+    }
+
+    /** PATCH /api/config/pedidos — solo ADMIN. */
+    @PatchMapping("/pedidos")
+    public PedidosConfigDto guardarPedidos(@Valid @RequestBody PedidosConfigDto config) {
+        return pedidos.guardarConfig(config);
     }
 
     /** PATCH /api/config/caja — solo ADMIN. */

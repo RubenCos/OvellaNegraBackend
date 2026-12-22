@@ -48,6 +48,14 @@ public class Comanda {
     @Builder.Default
     private Boolean pagada = false;
 
+    /**
+     * Venta rápida ya cobrada con algo aún en cocina: sigue en su pantalla hasta que se recoge. En una mesa normal
+     * no pasa, porque se cobra al final.
+     */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private Boolean porRecoger = false;
+
     @OneToMany(mappedBy = "comanda", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     private List<LineaComanda> lineas = new ArrayList<>();

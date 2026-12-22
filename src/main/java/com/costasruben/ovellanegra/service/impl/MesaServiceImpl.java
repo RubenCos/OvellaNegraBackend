@@ -9,6 +9,7 @@ import com.costasruben.ovellanegra.enums.EstadoMesa;
 import com.costasruben.ovellanegra.repository.MesaRepository;
 import com.costasruben.ovellanegra.repository.ZonaRepository;
 import com.costasruben.ovellanegra.enums.FormaMesa;
+import com.costasruben.ovellanegra.security.Sesion;
 import com.costasruben.ovellanegra.service.MesaService;
 import com.costasruben.ovellanegra.service.TiempoRealPublisher;
 import jakarta.persistence.EntityNotFoundException;
@@ -79,8 +80,18 @@ public class MesaServiceImpl implements MesaService {
 
     @Override
     @Transactional
+    public MesaDto barra() {
+        // Una por dispositivo (TPV2 → 9002): dos ventas rápidas a la vez en TPV distintos no se mezclan.
+        String serie = Sesion.actual().map(Sesion::serie).orElse(null);
+        int numero = Mesa.PRIMERA_BARRA + (serie == null ? 0 : Integer.parseInt(serie.replaceAll("\\D", "")));
+        return toDto(mesaRepository.findByNumero(numero).orElseGet(() -> mesaRepository.save(
+                Mesa.builder().numero(numero).capacidad(1).estado(EstadoMesa.LIBRE).build())));
+    }
+
+    @Override
+    @Transactional
     public List<MesaQrDto> codigosQr() {
-        List<Mesa> mesas = mesaRepository.findAll();
+        List<Mesa> mesas = mesaRepository.findAll().stream().filter(m -> !m.esBarra()).toList();
         mesas.stream().filter(m -> m.getCodigoQr() == null).forEach(Mesa::renovarCodigoQr); // las anteriores a la 1.0.11
         return mesas.stream().sorted(Comparator.comparing(Mesa::getNumero)).map(MesaServiceImpl::qr).toList();
     }

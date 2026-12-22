@@ -14,6 +14,7 @@ public class ComandaDto {
     private LocalDateTime fechaHora;
     private EstadoComanda estado;
     private Boolean pagada;
+    private Boolean porRecoger;   // venta rápida cobrada con algo aún en cocina
     private String notas;
     private List<LineaComandaDto> lineas;
     /** Avisos de ajustes hechos por falta de raciones disponibles (vacío si no hubo ninguno). */

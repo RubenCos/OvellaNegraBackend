@@ -473,9 +473,8 @@ class SeguridadIntegracionTest {
         mockMvc.perform(json(get("/api/mesas/qr"), admin, null)).andExpect(jsonPath("$[0].codigo").value(codigo));
         String nuevo = leer(mockMvc.perform(json(post("/api/mesas/" + mesaId + "/qr"), admin, null)).andExpect(status().isOk()).andReturn(), "$.codigo");
         assertThat(nuevo).isNotEqualTo(codigo);
-        // Ni el TPV ni la carta pública enseñan los códigos.
+        // El TPV no enseña los códigos.
         assertThat(mockMvc.perform(json(get("/api/mesas"), camarero, null)).andReturn().getResponse().getContentAsString()).doesNotContain(nuevo);
-        assertThat(mockMvc.perform(get("/api/public/" + r.getSlug() + "/mesas")).andReturn().getResponse().getContentAsString()).doesNotContain(nuevo);
     }
 
     @Test

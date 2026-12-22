@@ -63,6 +63,7 @@ public class PlatoServiceImpl implements PlatoService {
                 .disponible(dto.getDisponible() != null ? dto.getDisponible() : true)
                 .imagenUrl(dto.getImagenUrl())
                 .subcategoria(dto.getSubcategoria())
+                .accesoDirecto(Boolean.TRUE.equals(dto.getAccesoDirecto()))
                 .sugerencia(Boolean.TRUE.equals(dto.getSugerencia()))
                 // Si el frontend envía responsable explícito, se usa; si no, @PrePersist lo deriva
                 .responsable(dto.getResponsable() != null
@@ -87,6 +88,7 @@ public class PlatoServiceImpl implements PlatoService {
         plato.setCategoria(dto.getCategoria());
         plato.setImagenUrl(dto.getImagenUrl());
         plato.setSubcategoria(dto.getSubcategoria());
+        if (dto.getAccesoDirecto() != null) plato.setAccesoDirecto(dto.getAccesoDirecto());
         if (dto.getSugerencia() != null) plato.setSugerencia(dto.getSugerencia());
         if (dto.getResponsable() != null) {
             plato.setResponsable(dto.getResponsable());
@@ -168,6 +170,7 @@ public class PlatoServiceImpl implements PlatoService {
         dto.setImagenUrl(p.getImagenUrl());
         dto.setSubcategoria(p.getSubcategoria());
         dto.setSugerencia(p.getSugerencia());
+        dto.setAccesoDirecto(p.getAccesoDirecto());
         dto.setResponsable(p.getResponsable());
         dto.setAlergenos(p.getAlergenos());
         dto.setGrupoIds(Set.copyOf(p.getGrupoIds()));

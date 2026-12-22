@@ -167,7 +167,7 @@ public class CobroServiceImpl implements CobroService {
         facturasCompletas.alCobrar(ticket, cliente, yaCobrada);
         numeracion.asignar(ticket, numeroTicket); // la simplificada; una completa ya lleva número
         verifactu.registrar(ticket);
-        cerrarComandasDeLaMesa(mesa);
+        cerrarComandasDeLaMesa(mesa, cobradaEl != null);
     }
 
     @Override
@@ -230,7 +230,7 @@ public class CobroServiceImpl implements CobroService {
         if (ticket.getPagos().isEmpty()) {
             // Todo invitado: no hay venta, así que tampoco factura. Queda apuntado en las líneas.
             TicketDto dto = toDto(ticket, mesa);
-            cerrarComandasDeLaMesa(mesa);
+            cerrarComandasDeLaMesa(mesa, false);
             ticketRepository.delete(ticket);
             dto.setPagado(true);
             return dto;
@@ -346,13 +346,16 @@ public class CobroServiceImpl implements CobroService {
                         Collectors.summingInt(PagoLinea::getCantidad)));
     }
 
-    private void cerrarComandasDeLaMesa(Mesa mesa) {
+    private void cerrarComandasDeLaMesa(Mesa mesa, boolean yaServida) {
         // Se marca cada comanda vía ComandaService (en vez de guardarla
         // directamente) para que difunda el cambio por WebSocket a
         // /topic/cocina; si no, la pantalla de cocina no se entera del cobro
         // y la tarjeta se queda "colgada" en Listas hasta que alguien recarga.
         List<Comanda> comandas = comandaRepository.findComandasActivasPorMesa(mesa.getId());
-        comandas.forEach(c -> comandaService.marcarPagada(c.getId()));
+        comandas.forEach(c -> {
+            if (mesa.esBarra()) comandaService.cerrarVentaRapida(c.getId(), yaServida);
+            else comandaService.marcarPagada(c.getId());
+        });
 
         mesa.setEstado(EstadoMesa.LIBRE);
         mesaRepository.save(mesa);

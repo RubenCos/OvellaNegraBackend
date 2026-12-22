@@ -1,9 +1,6 @@
 package com.costasruben.ovellanegra.controller;
 
-import com.costasruben.ovellanegra.dto.ComandaDto;
 import com.costasruben.ovellanegra.dto.PlatoDto;
-import com.costasruben.ovellanegra.service.ComandaService;
-import com.costasruben.ovellanegra.service.MesaService;
 import com.costasruben.ovellanegra.service.PlatoService;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.Test;
@@ -16,7 +13,6 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
 
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -31,11 +27,10 @@ class PublicControllerTest {
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private PlatoService platoService;
-    @MockitoBean private MesaService mesaService;
     @MockitoBean private com.costasruben.ovellanegra.service.MenuService menuService;
     @MockitoBean private com.costasruben.ovellanegra.service.OpcionesService opcionesService;
     @MockitoBean private com.costasruben.ovellanegra.service.MarcaService marcaService;
-    @MockitoBean private ComandaService comandaService;
+    @MockitoBean private com.costasruben.ovellanegra.service.PedidoMesaService pedidos;
 
     @Test
     void carta_devuelveLosPlatosDisponibles() throws Exception {
@@ -49,25 +44,33 @@ class PublicControllerTest {
     }
 
     @Test
-    void crearComanda_valida_devuelve201() throws Exception {
-        when(comandaService.crearComanda(any())).thenReturn(new ComandaDto());
-
-        mockMvc.perform(post("/api/public/ovella-negra/comandas").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"mesaId\":1,\"lineas\":[{\"platoId\":3,\"cantidad\":1}]}"))
+    void pedir_valido_devuelve201() throws Exception {
+        mockMvc.perform(post("/api/public/ovella-negra/mesa/abc/pedidos").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lineas\":[{\"platoId\":3,\"cantidad\":1}]}"))
                 .andExpect(status().isCreated());
     }
 
     @Test
-    void crearComanda_sinMesa_devuelve400() throws Exception {
-        mockMvc.perform(post("/api/public/ovella-negra/comandas").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"lineas\":[{\"platoId\":3,\"cantidad\":1}]}"))
-                .andExpect(status().isBadRequest());
-        verifyNoInteractions(comandaService);
+    void pedir_vacioOConDatosMal_devuelve400() throws Exception {
+        String larga = "x".repeat(201);
+        for (String cuerpo : List.of("{}", "{\"lineas\":[]}", "{\"lineas\":[{\"cantidad\":1}]}", "{\"lineas\":[{\"platoId\":3,\"cantidad\":0}]}",
+                "{\"lineas\":[{\"platoId\":3,\"cantidad\":1,\"observaciones\":\"" + larga + "\"}]}"))
+            mockMvc.perform(post("/api/public/ovella-negra/mesa/abc/pedidos").contentType(MediaType.APPLICATION_JSON).content(cuerpo))
+                    .andExpect(status().isBadRequest());
+        verifyNoInteractions(pedidos);
     }
 
     @Test
-    void mesaPorNumero_inexistente_devuelve404() throws Exception {
-        when(mesaService.obtenerPorNumero(99)).thenThrow(new EntityNotFoundException("Mesa no encontrada"));
-        mockMvc.perform(get("/api/public/ovella-negra/mesas/numero/99")).andExpect(status().isNotFound());
+    void lasRutasQueSaltabanAlCamarero_yaNoExisten() throws Exception {
+        mockMvc.perform(post("/api/public/ovella-negra/comandas").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"mesaId\":1,\"lineas\":[{\"platoId\":3,\"cantidad\":1}]}")).andExpect(status().is4xxClientError());
+        mockMvc.perform(get("/api/public/ovella-negra/comandas/mesa/1")).andExpect(status().is4xxClientError());
+        mockMvc.perform(get("/api/public/ovella-negra/mesas")).andExpect(status().is4xxClientError());
+    }
+
+    @Test
+    void mesa_conCodigoQueNoExiste_devuelve404() throws Exception {
+        when(pedidos.mesa("zzz")).thenThrow(new EntityNotFoundException("Este QR ya no vale"));
+        mockMvc.perform(get("/api/public/ovella-negra/mesa/zzz")).andExpect(status().isNotFound());
     }
 }

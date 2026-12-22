@@ -26,6 +26,12 @@ public class MesaController {
         return mesaService.listarTodas();
     }
 
+    /** POST /api/mesas/barra — la mesa de la venta rápida de este TPV; la crea si aún no existe. */
+    @PostMapping("/barra")
+    public MesaDto barra() {
+        return mesaService.barra();
+    }
+
     /** GET /api/mesas/qr — el código del QR de cada mesa. ADMIN. */
     @GetMapping("/qr")
     public List<MesaQrDto> codigosQr() {

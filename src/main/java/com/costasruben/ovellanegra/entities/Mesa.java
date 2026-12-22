@@ -19,6 +19,12 @@ import java.util.List;
 @Builder
 public class Mesa {
 
+    /**
+     * Las mesas desde este número no están en el plano: son la «Barra» de cada TPV, para la venta rápida.
+     * Se cobran, facturan y funcionan sin conexión como cualquier otra.
+     */
+    public static final int PRIMERA_BARRA = 9000;
+
     private static final SecureRandom AZAR = new SecureRandom();
     /** Sin letras ni cifras que se confundan al dictarlas (0/o, 1/l/i). */
     private static final String ALFABETO = "23456789abcdefghjkmnpqrstuvwxyz";
@@ -69,6 +75,10 @@ public class Mesa {
     @OneToMany(mappedBy = "mesa", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     private List<Comanda> comandas = new ArrayList<>();
+
+    public boolean esBarra() {
+        return numero != null && numero >= PRIMERA_BARRA;
+    }
 
     /** Un código nuevo deja sin valor el QR impreso hasta ahora. */
     public void renovarCodigoQr() {

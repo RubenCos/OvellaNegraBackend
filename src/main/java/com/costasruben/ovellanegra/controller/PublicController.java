@@ -1,19 +1,8 @@
 package com.costasruben.ovellanegra.controller;
 
-import com.costasruben.ovellanegra.dto.ComandaDto;
-import com.costasruben.ovellanegra.dto.CrearComandaRequest;
-import com.costasruben.ovellanegra.dto.GrupoOpcionesDto;
-import com.costasruben.ovellanegra.dto.MarcaDto;
-import com.costasruben.ovellanegra.dto.MenuDto;
-import com.costasruben.ovellanegra.dto.MesaDto;
-import com.costasruben.ovellanegra.dto.PlatoDto;
+import com.costasruben.ovellanegra.dto.*;
 import com.costasruben.ovellanegra.enums.CategoriaPlato;
-import com.costasruben.ovellanegra.service.ComandaService;
-import com.costasruben.ovellanegra.service.MarcaService;
-import com.costasruben.ovellanegra.service.MenuService;
-import com.costasruben.ovellanegra.service.MesaService;
-import com.costasruben.ovellanegra.service.OpcionesService;
-import com.costasruben.ovellanegra.service.PlatoService;
+import com.costasruben.ovellanegra.service.*;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -21,28 +10,27 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 /**
- * API del cliente en mesa (QR), sin login. El restaurante sale del slug:
- * TenantFilter lo resuelve antes de llegar aquí, así que {slug} no se usa en los métodos.
+ * API del cliente en mesa (QR), sin login. El restaurante sale del slug: TenantFilter lo resuelve antes de llegar
+ * aquí, así que {slug} no se usa en los métodos. Quien pide se identifica con el código al azar de su mesa y solo
+ * ve su propio pedido.
  */
 @RestController
 @RequestMapping("/api/public/{slug}")
 public class PublicController {
 
     private final PlatoService platoService;
-    private final MesaService mesaService;
-    private final ComandaService comandaService;
     private final MarcaService marcaService;
     private final MenuService menuService;
     private final OpcionesService opcionesService;
+    private final PedidoMesaService pedidos;
 
-    public PublicController(PlatoService platoService, MesaService mesaService, ComandaService comandaService,
-                            MarcaService marcaService, MenuService menuService, OpcionesService opcionesService) {
+    public PublicController(PlatoService platoService, MarcaService marcaService, MenuService menuService,
+                            OpcionesService opcionesService, PedidoMesaService pedidos) {
         this.platoService = platoService;
-        this.mesaService = mesaService;
-        this.comandaService = comandaService;
         this.marcaService = marcaService;
         this.menuService = menuService;
         this.opcionesService = opcionesService;
+        this.pedidos = pedidos;
     }
 
     /** Nombre, logo y color del local, para la cabecera de la carta. */
@@ -73,24 +61,22 @@ public class PublicController {
         return platoService.obtenerPorCategoria(categoria);
     }
 
-    @GetMapping("/mesas")
-    public List<MesaDto> mesas() {
-        return mesaService.listarTodas();
+    /** La mesa del QR: su número y si se puede pedir desde ella. 404 si el código ya no vale. */
+    @GetMapping("/mesa/{codigo}")
+    public MesaPublicaDto mesa(@PathVariable String codigo) {
+        return pedidos.mesa(codigo);
     }
 
-    @GetMapping("/mesas/numero/{numero}")
-    public MesaDto mesaPorNumero(@PathVariable Integer numero) {
-        return mesaService.obtenerPorNumero(numero);
-    }
-
-    @PostMapping("/comandas")
+    /** El pedido queda pendiente hasta que un camarero lo acepta en el TPV. */
+    @PostMapping("/mesa/{codigo}/pedidos")
     @ResponseStatus(HttpStatus.CREATED)
-    public ComandaDto crearComanda(@Valid @RequestBody CrearComandaRequest request) {
-        return comandaService.crearComanda(request);
+    public PedidoMesaDto pedir(@PathVariable String codigo, @Valid @RequestBody PedidoMesaRequest request) {
+        return pedidos.pedir(codigo, request);
     }
 
-    @GetMapping("/comandas/mesa/{mesaId}")
-    public List<ComandaDto> comandasDeMesa(@PathVariable Long mesaId) {
-        return comandaService.obtenerPorMesa(mesaId);
+    /** Cómo va un pedido, para el móvil que lo hizo. */
+    @GetMapping("/pedidos/{clave}")
+    public PedidoMesaDto pedido(@PathVariable String clave) {
+        return pedidos.consultar(clave);
     }
 }
