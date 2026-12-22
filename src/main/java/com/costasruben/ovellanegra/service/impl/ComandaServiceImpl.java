@@ -324,14 +324,11 @@ public class ComandaServiceImpl implements ComandaService {
     private void exigirQueCubraLoCobrado(Optional<Ticket> ticket, Mesa mesa, BigDecimal importeAnulado) {
         if (ticket.isEmpty() || ticket.get().getPagadoHastaAhora() == null
                 || ticket.get().getPagadoHastaAhora().signum() <= 0) return;
-        BigDecimal subtotal = comandaRepository.findComandasActivasPorMesa(mesa.getId()).stream()
+        BigDecimal total = comandaRepository.findComandasActivasPorMesa(mesa.getId()).stream()
                 .flatMap(c -> c.getLineas().stream())
                 .map(l -> l.getPrecioUnitario().multiply(BigDecimal.valueOf(l.getCantidad())))
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .subtract(importeAnulado);
-        BigDecimal total = subtotal.multiply(BigDecimal.ONE.add(
-                ticket.get().getIvaPorc().divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP)))
-                .setScale(2, RoundingMode.HALF_UP);
         if (total.compareTo(ticket.get().getPagadoHastaAhora()) < 0)
             throw new RestauranteException("La cuenta quedaría por debajo de lo ya cobrado (" + ticket.get().getPagadoHastaAhora() + " €)");
     }
@@ -425,6 +422,11 @@ public class ComandaServiceImpl implements ComandaService {
     }
 
     @Override @Transactional(readOnly = true)
+    public void publicar(Long comandaId) {
+        tiempoReal.comanda(obtenerPorId(comandaId));
+    }
+
+    @Override @Transactional(readOnly = true)
     public List<ComandaDto> obtenerComandasActivas() {
         return comandaRepository.findComandasActivas().stream().map(this::toDto).toList();
     }
@@ -460,6 +462,9 @@ public class ComandaServiceImpl implements ComandaService {
         dto.setCantidad(l.getCantidad());
         dto.setTamano(l.getTamano());
         dto.setPrecioUnitario(l.getPrecioUnitario());
+        dto.setPrecioCarta(l.getPrecioCarta());
+        dto.setDescuentoPorc(l.getDescuentoPorc());
+        dto.setMotivoDescuento(l.getMotivoDescuento());
         dto.setObservaciones(l.getObservaciones());
         dto.setEstado(l.getEstado());
         dto.setFechaHora(l.getFechaHora());

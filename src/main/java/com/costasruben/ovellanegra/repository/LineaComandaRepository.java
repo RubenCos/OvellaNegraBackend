@@ -6,6 +6,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 
 public interface LineaComandaRepository extends JpaRepository<LineaComanda, Long> {
@@ -23,6 +25,13 @@ public interface LineaComandaRepository extends JpaRepository<LineaComanda, Long
         """)
     boolean allLineasInEstado(@Param("comandaId") Long comandaId,
                               @Param("estado") EstadoLinea estado);
+
+    /** Lo rebajado en el periodo: el precio de carta menos lo que se cobra. */
+    @Query("""
+        SELECT COALESCE(SUM((l.precioCarta - l.precioUnitario) * l.cantidad), 0) FROM LineaComanda l
+        WHERE l.descuentoPorc IS NOT NULL AND l.fechaDescuento BETWEEN :desde AND :hasta
+        """)
+    BigDecimal sumaDescuentos(@Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta);
 
     /**
      * Comprueba si al menos una línea tiene el estado dado.

@@ -232,7 +232,7 @@ class CobroControllerTest {
         when(devolucionService.devolver(eq(5L), any())).thenReturn(new com.costasruben.ovellanegra.dto.FacturaDto(9L,
                 "TPV1R-000001", "R5", java.time.LocalDate.of(2026, 12, 21), 1, new BigDecimal("-10.00"),
                 new BigDecimal("10.00"), new BigDecimal("-11.00"), "EFECTIVO", "TPV1-000004", null, null, null, null,
-                null, null, List.of(), List.of()));
+                null, null, null, List.of(), List.of()));
         mockMvc.perform(post("/api/cobro/tickets/5/devolucion").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"metodoPago\":\"EFECTIVO\",\"lineas\":[{\"lineaId\":3,\"cantidad\":1}]}"))
                 .andExpect(status().isCreated())
@@ -270,5 +270,13 @@ class CobroControllerTest {
                 .content("{\"metodoPago\":\"EFECTIVO\",\"lineas\":[{\"lineaId\":3,\"cantidad\":0}]}"))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(devolucionService);
+    }
+
+    @Test
+    void descuento_conPorcentajeFueraDeRango_devuelve400() throws Exception {
+        for (String cuerpo : List.of("{}", "{\"porcentaje\":-1}", "{\"porcentaje\":100.5}", "{\"porcentaje\":10,\"cantidad\":0}"))
+            mockMvc.perform(post("/api/cobro/mesas/3/descuento").contentType(MediaType.APPLICATION_JSON).content(cuerpo))
+                    .andExpect(status().isBadRequest());
+        verifyNoInteractions(cobroService);
     }
 }

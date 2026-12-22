@@ -17,9 +17,10 @@ public record FacturaDto(Long id, String numeroCompleto, String tipoFactura, Loc
                          Integer mesaNumero, BigDecimal subtotal, BigDecimal ivaPorc, BigDecimal totalConIva,
                          String metodoPago, String rectifica, LocalDate rectificaFecha,
                          ClienteDto cliente, String sustituye, String sustituidaPor,
-                         LocalDateTime fechaAnulacion, String motivoAnulacion,
+                         LocalDateTime fechaAnulacion, String motivoAnulacion, String motivoDevolucion,
                          List<LineaFactura> lineas, List<FacturaDto> rectificativas) {
 
     /** En una factura, lo cobrado y cuántas unidades se han devuelto ya; en una rectificativa, lo que devuelve. */
-    public record LineaFactura(Long lineaId, String platoNombre, BigDecimal precioUnitario, int cantidad, int devueltas) {}
+    public record LineaFactura(Long lineaId, String platoNombre, BigDecimal precioUnitario, BigDecimal precioCarta,
+                               BigDecimal descuentoPorc, int cantidad, int devueltas) {}
 }

@@ -35,6 +35,7 @@ public class Plato {
     @Column(length = 500)
     private String descripcion;
 
+    /** IVA incluido: el que ve y paga el cliente. */
     @Column(nullable = false, precision = 8, scale = 2)
     private BigDecimal precio;
 

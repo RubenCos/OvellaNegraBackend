@@ -107,9 +107,9 @@ class VerifactuIntegracionTest {
             mesaRepository.save(Mesa.builder().numero(2).capacidad(4).build());
             return null;
         });
-        raxo = enRestaurante(() -> platoRepository.save(Plato.builder().nombre("Raxo").precio(new BigDecimal("10.00"))
+        raxo = enRestaurante(() -> platoRepository.save(Plato.builder().nombre("Raxo").precio(new BigDecimal("11.00"))
                 .categoria(CategoriaPlato.SEGUNDO).build()).getId());
-        auga = enRestaurante(() -> platoRepository.save(Plato.builder().nombre("Auga").precio(new BigDecimal("2.00"))
+        auga = enRestaurante(() -> platoRepository.save(Plato.builder().nombre("Auga").precio(new BigDecimal("2.20"))
                 .categoria(CategoriaPlato.BEBIDA).build()).getId());
         MvcResult reg = mockMvc.perform(json(post("/api/auth/dispositivo"), null,
                 "{\"codigo\":\"" + r.getCodigo() + "\",\"pin\":\"9999\",\"nombre\":\"Barra\",\"tipo\":\"TPV\"}"))
@@ -160,7 +160,7 @@ class VerifactuIntegracionTest {
         mockMvc.perform(json(post("/api/cobro/ticket/" + numero), camarero, null)).andExpect(status().isOk());
     }
 
-    /** Dos raxos y un agua (22 € + 10 % = 24,20 €) cobrados de una vez. Devuelve el id de la factura. */
+    /** Dos raxos y un agua (24,20 €, IVA incluido) cobrados de una vez. Devuelve el id de la factura. */
     private String cobrarMesa(int numero) throws Exception {
         Long mesaId = enRestaurante(() -> mesaRepository.findByNumero(numero).orElseThrow().getId());
         mockMvc.perform(json(post("/api/comandas"), camarero, "{\"mesaId\":" + mesaId + ",\"lineas\":[{\"platoId\":" + raxo
@@ -264,6 +264,115 @@ class VerifactuIntegracionTest {
         assertCadenaIntegra(cadena);
         EsquemaAeat.validarSobre(VerifactuXml.sobre("12345678Z", "Pepe Pérez",
                 cadena.stream().map(RegistroFacturacion::getXml).toList()));
+    }
+
+    private String linea(MvcResult ticket, String plato) throws Exception {
+        return leer(ticket, "$.lineas[?(@.platoNombre=='" + plato + "' && @.descuentoPorc==null)].id").replaceAll("[\\[\\]]", "");
+    }
+
+    private MvcResult descontar(int mesa, String cuerpo) throws Exception {
+        return mockMvc.perform(json(post("/api/cobro/mesas/" + mesa + "/descuento"), encargado, cuerpo)).andReturn();
+    }
+
+    private static void assertImporte(MvcResult res, String ruta, String esperado) throws Exception {
+        assertThat(res.getResponse().getStatus()).as(res.getResponse().getContentAsString()).isEqualTo(200);
+        assertThat(new BigDecimal(leer(res, ruta))).isEqualByComparingTo(esperado);
+    }
+
+    @Test
+    void elPrecioLlevaElIvaDentro_yLaBaseSaleDelTotal() throws Exception {
+        pedir(1, 3);
+        MvcResult pago = mockMvc.perform(json(post("/api/cobro/pagar"), camarero,
+                "{\"mesaNumero\":1,\"metodoPago\":\"BIZUM\",\"importe\":33.00}")).andReturn();
+        assertImporte(pago, "$.totalConIva", "33.00");
+        assertImporte(pago, "$.subtotal", "30.00");
+        assertThat(cadena().getFirst().getCuotaTotal()).isEqualByComparingTo("3.00");
+        MvcResult caja = mockMvc.perform(json(get("/api/caja/hoy"), admin, null)).andReturn();
+        assertImporte(caja, "$.totalBizum", "33.00");
+        assertImporte(caja, "$.ivas[0].base", "30.00");
+    }
+
+    @Test
+    void descuentos_deUnasUnidades_yDeLaMesa_seCobranFacturanYSumanEnLaCaja() throws Exception {
+        pedir(1, 3);
+        MvcResult ticket = mockMvc.perform(json(get("/api/cobro/ticket/1"), camarero, null)).andReturn();
+        String raxos = linea(ticket, "Raxo");
+        mockMvc.perform(json(post("/api/cobro/mesas/1/descuento"), camarero, "{\"porcentaje\":100}")).andExpect(status().isForbidden());
+        assertThat(descontar(1, "{\"porcentaje\":101}").getResponse().getStatus()).isEqualTo(400);
+        assertThat(descontar(1, "{\"porcentaje\":10,\"cantidad\":1}").getResponse().getStatus()).isEqualTo(400);
+        assertThat(descontar(1, "{\"porcentaje\":10,\"lineaId\":999999999}").getResponse().getStatus()).isEqualTo(404);
+        assertThat(descontar(1, "{\"porcentaje\":10,\"lineaId\":" + raxos + ",\"cantidad\":4}").getResponse().getStatus()).isEqualTo(400);
+        assertThat(descontar(2, "{\"porcentaje\":10}").getResponse().getStatus()).isEqualTo(400);
+
+        // Uno invitado, y un 10 % en el resto: el invitado sigue invitado.
+        MvcResult uno = descontar(1, "{\"porcentaje\":100,\"lineaId\":" + raxos + ",\"cantidad\":1,\"motivo\":\" Tardó mucho \"}");
+        assertImporte(uno, "$.totalConIva", "22.00");
+        assertThat(leer(uno, "$.lineas[?(@.descuentoPorc)].motivoDescuento")).contains("Tardó mucho");
+        MvcResult mesa = descontar(1, "{\"porcentaje\":10}");
+        assertImporte(mesa, "$.totalConIva", "19.80");
+        assertThat(leer(mesa, "$.lineas.length()")).isEqualTo("2");
+        assertImporte(mockMvc.perform(json(get("/api/caja/hoy"), encargado, null)).andReturn(), "$.descuentos", "13.20");
+
+        String factura = leer(mockMvc.perform(json(post("/api/cobro/pagar"), camarero,
+                "{\"mesaNumero\":1,\"metodoPago\":\"TARJETA\",\"importe\":19.80}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.pagado").value(true)).andReturn(), "$.id");
+        MvcResult detalle = mockMvc.perform(json(get("/api/cobro/tickets/" + factura), encargado, null))
+                .andExpect(jsonPath("$.lineas.length()").value(2)).andReturn();
+        String invitada = leer(detalle, "$.lineas[?(@.descuentoPorc==100)].lineaId").replaceAll("[\\[\\]]", "");
+        String rebajada = leer(detalle, "$.lineas[?(@.descuentoPorc==10)].lineaId").replaceAll("[\\[\\]]", "");
+        mockMvc.perform(json(post("/api/cobro/tickets/" + factura + "/devolucion"), encargado,
+                "{\"metodoPago\":\"TARJETA\",\"lineas\":[{\"lineaId\":" + invitada + ",\"cantidad\":1}]}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("Eso estaba invitado: no hay dinero que devolver."));
+        mockMvc.perform(json(post("/api/cobro/tickets/" + factura + "/devolucion"), encargado,
+                "{\"metodoPago\":\"TARJETA\",\"motivo\":\"Estaba frío\",\"lineas\":[{\"lineaId\":" + rebajada + ",\"cantidad\":1}]}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.totalConIva").value(-9.9))
+                .andExpect(jsonPath("$.motivoDevolucion").value("Estaba frío"));
+        assertCadenaIntegra(cadena());
+    }
+
+    @Test
+    void quitarElDescuento_vuelveAlPrecioDeCarta_yLoPagadoNoSeToca() throws Exception {
+        pedir(1, 2);
+        String raxos = linea(mockMvc.perform(json(get("/api/cobro/ticket/1"), camarero, null)).andReturn(), "Raxo");
+        assertImporte(descontar(1, "{\"porcentaje\":33.33}"), "$.totalConIva", "14.66");
+        assertImporte(descontar(1, "{\"porcentaje\":0}"), "$.totalConIva", "22.00");
+
+        // Uno pagado a 11 €: el descuento solo alcanza al otro.
+        mockMvc.perform(json(post("/api/cobro/pagar"), camarero, "{\"mesaNumero\":1,\"metodoPago\":\"TARJETA\",\"importe\":11,\"lineas\":[{\"lineaId\":"
+                + raxos + ",\"cantidad\":1}]}")).andExpect(status().isOk());
+        MvcResult mitad = descontar(1, "{\"porcentaje\":50}");
+        assertImporte(mitad, "$.totalConIva", "16.50");
+        assertImporte(mitad, "$.pendiente", "5.50");
+        assertThat(descontar(1, "{\"porcentaje\":100,\"lineaId\":" + raxos + "}").getResponse().getStatus()).isEqualTo(400);
+
+        mockMvc.perform(json(post("/api/cobro/mesas/1/cerrar"), encargado, "{}")).andExpect(status().isBadRequest());
+        descontar(1, "{\"porcentaje\":100}");
+        // Lo que queda está invitado: la mesa se cierra y la factura es por lo cobrado.
+        MvcResult cierre = mockMvc.perform(json(post("/api/cobro/mesas/1/cerrar"), encargado, "{\"numeroTicket\":5}")).andReturn();
+        assertImporte(cierre, "$.totalConIva", "11.00");
+        assertThat(leer(cierre, "$.numeroCompleto")).isEqualTo("TPV1-000005");
+        assertThat(totalCaja()).isEqualByComparingTo("11.00");
+        assertThat(cadena()).singleElement().satisfies(g -> assertThat(g.getImporteTotal()).isEqualByComparingTo("11.00"));
+    }
+
+    @Test
+    void mesaInvitadaEntera_seCierraSinFactura() throws Exception {
+        pedir(1, 2);
+        assertImporte(descontar(1, "{\"porcentaje\":100,\"motivo\":\"Cumpleaños\"}"), "$.totalConIva", "0");
+        mockMvc.perform(json(post("/api/cobro/mesas/1/cerrar"), camarero, "{}")).andExpect(status().isForbidden());
+        mockMvc.perform(json(post("/api/cobro/mesas/1/cerrar"), encargado, "{\"numeroTicket\":1}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.pagado").value(true)).andExpect(jsonPath("$.numeroCompleto").doesNotExist());
+        assertThat(cadena()).isEmpty();
+        assertThat(totalCaja()).isEqualByComparingTo("0");
+        assertThat(enRestaurante(() -> mesaRepository.findByNumero(1).orElseThrow().getEstado()))
+                .isEqualTo(com.costasruben.ovellanegra.enums.EstadoMesa.LIBRE);
+        // El número no se gastó: la siguiente venta es la primera de la serie.
+        cobrarMesa(1);
+        assertThat(cadena().getFirst().getNumSerieFactura()).isEqualTo("TPV1-000001");
+
+        mockMvc.perform(json(get("/api/caja/responsables"), encargado, null)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0]").value("Xosé")).andExpect(jsonPath("$.length()").value(1));
+        mockMvc.perform(json(get("/api/caja/responsables"), camarero, null)).andExpect(status().isForbidden());
     }
 
     @Test
@@ -475,7 +584,7 @@ class VerifactuIntegracionTest {
 
     @Test
     void cuentaDeMasDe3000_necesitaCliente_salvoSiYaSeCobroSinConexion() throws Exception {
-        pedir(1, 280); // 3.080 € con IVA
+        pedir(1, 280); // 3.080 €
         String pago = "{\"mesaNumero\":1,\"metodoPago\":\"TARJETA\",\"importe\":3080.00";
         mockMvc.perform(json(post("/api/cobro/pagar"), camarero, pago + "}"))
                 .andExpect(status().isBadRequest())

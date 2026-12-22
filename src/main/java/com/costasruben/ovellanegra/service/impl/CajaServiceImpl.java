@@ -12,6 +12,7 @@ import com.costasruben.ovellanegra.exception.MesasAbiertasException;
 import com.costasruben.ovellanegra.repository.*;
 import com.costasruben.ovellanegra.security.Sesion;
 import com.costasruben.ovellanegra.service.CajaService;
+import com.costasruben.ovellanegra.service.Iva;
 import com.costasruben.ovellanegra.tenant.TenantContext;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -39,7 +40,6 @@ public class CajaServiceImpl implements CajaService {
     private static final String BIZUM = "BIZUM";
     private static final String ADMINISTRACION = "Administración";
     private static final BigDecimal IVA_POR_DEFECTO = new BigDecimal("10.00");
-    private static final BigDecimal CIEN = new BigDecimal("100");
 
     /** Billetes y monedas de euro que se pueden contar en el recuento. */
     private static final List<BigDecimal> DENOMINACIONES = List.of(
@@ -50,6 +50,7 @@ public class CajaServiceImpl implements CajaService {
     private final CierreCajaRepository cierreCajaRepository;
     private final MovimientoCajaRepository movimientoRepository;
     private final MesaRepository mesaRepository;
+    private final LineaComandaRepository lineaComandaRepository;
     private final RestauranteRepository restauranteRepository;
     private final JsonMapper jsonMapper;
 
@@ -190,6 +191,7 @@ public class CajaServiceImpl implements CajaService {
         dto.setEntradas(entradas);
         dto.setSalidas(salidas);
         dto.setEfectivoNeto(totalEfectivo.add(entradas).subtract(salidas));
+        dto.setDescuentos(lineaComandaRepository.sumaDescuentos(desde, hasta));
         dto.setIvas(desgloseIva(pagos));
         dto.setPorEmpleado(ventasPorEmpleado(pagos));
         dto.setMesasAbiertas(mesaRepository.findAbiertas(EstadoMesa.LIBRE).stream()
@@ -211,7 +213,7 @@ public class CajaServiceImpl implements CajaService {
         }
         return porTipo.entrySet().stream().map(e -> {
             BigDecimal total = e.getValue().setScale(2, RoundingMode.HALF_UP);
-            BigDecimal base = total.multiply(CIEN).divide(CIEN.add(e.getKey()), 2, RoundingMode.HALF_UP);
+            BigDecimal base = Iva.base(total, e.getKey());
             return new IvaDto(e.getKey(), base, total.subtract(base), total);
         }).toList();
     }

@@ -86,6 +86,18 @@ public class CobroController {
         return cobroService.pagar(request);
     }
 
+    /** POST /api/cobro/mesas/{mesaNumero}/descuento — descuento o invitación de lo que queda por cobrar. ADMIN o ENCARGADO. */
+    @PostMapping("/mesas/{mesaNumero}/descuento")
+    public TicketDto descontar(@PathVariable Integer mesaNumero, @Valid @RequestBody DescuentoRequest request) {
+        return cobroService.descontar(mesaNumero, request);
+    }
+
+    /** POST /api/cobro/mesas/{mesaNumero}/cerrar — cierra una mesa en la que todo lo que queda está invitado. ADMIN o ENCARGADO. */
+    @PostMapping("/mesas/{mesaNumero}/cerrar")
+    public TicketDto cerrarSinCobro(@PathVariable Integer mesaNumero, @Valid @RequestBody CerrarMesaRequest request) {
+        return cobroService.cerrarSinCobro(mesaNumero, request.numeroTicket());
+    }
+
     /** GET /api/cobro/recibos/{pagoId} — recibo imprimible de un pago (reimpresión) */
     @GetMapping("/recibos/{pagoId}")
     public ReciboDto getRecibo(@PathVariable Long pagoId) {

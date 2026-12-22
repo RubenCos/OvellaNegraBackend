@@ -50,7 +50,8 @@ Paquete base: `com.costasruben.ovellanegra`.
 
 ### Dinero y facturas
 - `BigDecimal` con 2 decimales y `HALF_UP`. Nunca `double`.
-- El precio de los platos va **sin IVA**; el IVA se suma en el ticket.
+- El precio de los platos va **con el IVA incluido**: el total es la suma de las líneas y la base sale de él con `Iva.base`. Las facturas anteriores a la 1.0.10 guardaron sus líneas sin IVA; valen sus totales.
+- `LineaComanda.precioUnitario` es lo que se cobra, con el descuento ya aplicado. El precio de antes está en `precioCarta`, solo si hay descuento.
 - Una factura numerada no se borra ni se modifica. Una venta real se deshace con una rectificativa (`DevolucionService`), con importes negativos; la de algo que no existió, o con el cliente mal, se anula (`FacturaCompletaService`) y conserva su número.
 - Las líneas y los cobros están en la factura de la venta: en una F3 o en una completa corregida, `ticket.venta()`. Buscar `PagoLinea` por el id de la completa no encuentra nada.
 - Cada tipo de factura lleva su serie: `TPV1` simplificadas, `TPV1F` completas y `...R` sus rectificativas.

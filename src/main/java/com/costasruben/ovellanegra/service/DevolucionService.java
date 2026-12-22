@@ -4,6 +4,7 @@ import com.costasruben.ovellanegra.dto.ClienteDto;
 import com.costasruben.ovellanegra.dto.DevolucionRequest;
 import com.costasruben.ovellanegra.dto.FacturaDto;
 import com.costasruben.ovellanegra.entities.*;
+import com.costasruben.ovellanegra.enums.TamanoRacion;
 import com.costasruben.ovellanegra.exception.RestauranteException;
 import com.costasruben.ovellanegra.repository.*;
 import com.costasruben.ovellanegra.security.Sesion;
@@ -27,8 +28,6 @@ import java.util.stream.Collectors;
  */
 @Service
 public class DevolucionService {
-
-    private static final BigDecimal CIEN = new BigDecimal("100");
 
     private final TicketRepository tickets;
     private final PagoLineaRepository pagoLineas;
@@ -101,12 +100,13 @@ public class DevolucionService {
             base = original.getSubtotal().add(suma(previas, Ticket::getSubtotal)).negate();
             total = original.getTotalConIva().add(suma(previas, Ticket::getTotalConIva)).negate();
         } else {
-            base = pedidas.entrySet().stream()
+            total = pedidas.entrySet().stream()
                     .map(e -> lineas.get(e.getKey()).getPrecioUnitario().multiply(BigDecimal.valueOf(e.getValue())))
                     .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP).negate();
-            total = base.multiply(BigDecimal.ONE.add(original.getIvaPorc().divide(CIEN, 4, RoundingMode.HALF_UP)))
-                    .setScale(2, RoundingMode.HALF_UP);
+            base = Iva.base(total, original.getIvaPorc());
         }
+        if (total.signum() == 0)
+            throw new RestauranteException("Eso estaba invitado: no hay dinero que devolver.");
 
         Ticket rectificativa = Ticket.builder()
                 .mesa(original.getMesa())
@@ -119,6 +119,7 @@ public class DevolucionService {
                 .tipoFactura(original.esCompleta() ? "R1" : "R5")
                 .cliente(original.getCliente())
                 .ticketRectificado(original)
+                .motivoDevolucion(req.motivo() == null || req.motivo().isBlank() ? null : req.motivo().trim())
                 .fechaExpedicion(LocalDate.now(VerifactuService.ZONA))
                 .build();
         rectificativa.getPagos().add(pago(rectificativa, total, req.metodoPago()));
@@ -192,7 +193,8 @@ public class DevolucionService {
     }
 
     private static FacturaDto.LineaFactura linea(LineaComanda l, int cantidad, int devueltas) {
-        return new FacturaDto.LineaFactura(l.getId(), l.getPlato().getNombre(), l.getPrecioUnitario(), cantidad, devueltas);
+        return new FacturaDto.LineaFactura(l.getId(), l.getPlato().getNombre() + (l.getTamano() == TamanoRacion.MEDIA ? " ½" : ""),
+                l.getPrecioUnitario(), l.getPrecioCarta(), l.getDescuentoPorc(), cantidad, devueltas);
     }
 
     private List<FacturaDto> resumenes(List<Ticket> ts) {
@@ -207,6 +209,6 @@ public class DevolucionService {
                 t.getTotalConIva(), t.getMetodoPago(), o == null ? null : o.getNumeroCompleto(),
                 o == null ? null : VerifactuService.fechaExpedicion(o),
                 ClienteDto.of(t.getCliente()), "F3".equals(t.getTipoFactura()) ? t.venta().getNumeroCompleto() : null,
-                sustituidaPor, t.getFechaAnulacion(), t.getMotivoAnulacion(), lineas, rectificativas);
+                sustituidaPor, t.getFechaAnulacion(), t.getMotivoAnulacion(), t.getMotivoDevolucion(), lineas, rectificativas);
     }
 }

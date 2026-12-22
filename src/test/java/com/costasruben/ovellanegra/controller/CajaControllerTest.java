@@ -38,6 +38,9 @@ class CajaControllerTest {
     private MockMvc mockMvc;
 
     @MockitoBean
+    private com.costasruben.ovellanegra.service.AccesoService accesoService;
+
+    @MockitoBean
     private CajaService cajaService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();

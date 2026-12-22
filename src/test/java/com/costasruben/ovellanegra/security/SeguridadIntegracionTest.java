@@ -101,7 +101,7 @@ class SeguridadIntegracionTest {
                 passwordEncoder.encode("9999"), false));
         admin = jwtService.generarToken(r.getCodigo(), r.getId());
         mesaId = enRestaurante(() -> mesaRepository.save(Mesa.builder().numero(1).capacidad(4).build()).getId());
-        platoId = enRestaurante(() -> platoRepository.save(Plato.builder().nombre("Raxo").precio(new BigDecimal("10.00"))
+        platoId = enRestaurante(() -> platoRepository.save(Plato.builder().nombre("Raxo").precio(new BigDecimal("11.00"))
                 .categoria(CategoriaPlato.SEGUNDO).build()).getId());
 
         MvcResult reg = mockMvc.perform(json(post("/api/auth/dispositivo"), null,

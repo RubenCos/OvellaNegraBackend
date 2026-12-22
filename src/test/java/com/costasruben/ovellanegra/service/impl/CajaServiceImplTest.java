@@ -41,6 +41,7 @@ class CajaServiceImplTest {
     @Mock private CierreCajaRepository cierreCajaRepository;
     @Mock private MovimientoCajaRepository movimientoRepository;
     @Mock private MesaRepository mesaRepository;
+    @Mock private LineaComandaRepository lineaComandaRepository;
     @Mock private RestauranteRepository restauranteRepository;
 
     private CajaServiceImpl cajaService;
@@ -52,7 +53,7 @@ class CajaServiceImplTest {
     @BeforeEach
     void preparar() {
         cajaService = new CajaServiceImpl(pagoRepository, cierreCajaRepository, movimientoRepository,
-                mesaRepository, restauranteRepository, JsonMapper.builder().build());
+                mesaRepository, lineaComandaRepository, restauranteRepository, JsonMapper.builder().build());
         TenantContext.set(1L);
         when(restauranteRepository.findById(1L)).thenReturn(Optional.of(restaurante));
         when(restauranteRepository.bloquear(1L)).thenReturn(Optional.of(restaurante));

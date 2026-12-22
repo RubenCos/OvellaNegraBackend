@@ -497,11 +497,11 @@ class ComandaServiceImplTest {
         como(TipoToken.EMPLEADO, RolEmpleado.CAMARERO);
         Comanda comanda = comandaCon(EstadoLinea.PENDIENTE);
         com.costasruben.ovellanegra.entities.Ticket ticket = com.costasruben.ovellanegra.entities.Ticket.builder()
-                .id(40L).pagadoHastaAhora(new BigDecimal("20.00")).build();
+                .id(40L).pagadoHastaAhora(new BigDecimal("18.00")).build();
         when(ticketRepository.findByMesaIdAndPagadoFalse(10L)).thenReturn(java.util.Optional.of(ticket));
         when(comandaRepository.findComandasActivasPorMesa(10L)).thenReturn(List.of(comanda));
 
-        // 3 × 8,50 = 25,50 → quitando 1 quedan 17 + IVA = 18,70 < 20 ya cobrados
+        // 3 × 8,50 = 25,50 → quitando 1 quedan 17 < 18 ya cobrados
         assertThatThrownBy(() -> comandaService.anularLinea(20L, 30L, anular(1, null)))
                 .isInstanceOf(RestauranteException.class).hasMessageContaining("por debajo");
     }

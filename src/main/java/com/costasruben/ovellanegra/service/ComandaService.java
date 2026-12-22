@@ -61,6 +61,9 @@ public interface ComandaService {
     /** Saca a cocina lo retenido de ese curso y de los anteriores. */
     ComandaDto marchar(Long comandaId, Curso curso);
 
+    /** Avisa a cocina y a la mesa de cómo ha quedado la comanda tras un cambio hecho desde fuera (un descuento). */
+    void publicar(Long comandaId);
+
     List<ComandaDto> obtenerComandasActivas();
     List<ComandaDto> obtenerPorMesa(Long mesaId);
     ComandaDto obtenerPorId(Long id);

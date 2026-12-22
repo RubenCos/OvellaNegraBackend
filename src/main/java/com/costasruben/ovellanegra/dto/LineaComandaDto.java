@@ -16,7 +16,10 @@ public class LineaComandaDto {
     private String platoNombre;
     private Integer cantidad;
     private TamanoRacion tamano;
-    private BigDecimal precioUnitario;
+    private BigDecimal precioUnitario; // lo que se cobra, IVA incluido y con el descuento aplicado
+    private BigDecimal precioCarta;    // antes del descuento; null si no lo tiene
+    private BigDecimal descuentoPorc;  // 100 = invitación
+    private String motivoDescuento;
     private String observaciones;
     private EstadoLinea estado;
     private Responsable responsable;   // COCINA o BARRA

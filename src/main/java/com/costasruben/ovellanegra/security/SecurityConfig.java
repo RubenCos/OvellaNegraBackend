@@ -67,7 +67,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/config/caja").hasRole("ADMIN")
                         // El canje por una completa lo hace quien cobra: el cliente la pide con la cuenta en la mano.
                         .requestMatchers(HttpMethod.POST, "/api/cobro/tickets/*/completa").hasAnyRole("ADMIN", "EMPLEADO")
-                        // Facturas emitidas, devoluciones y anulaciones: solo quien responde de la caja.
+                        // Descuentos, facturas emitidas, devoluciones y anulaciones: solo quien responde de la caja.
+                        .requestMatchers("/api/cobro/mesas/**").hasAnyRole("ADMIN", "ENCARGADO")
+                        .requestMatchers(HttpMethod.GET, "/api/caja/responsables").hasAnyRole("ADMIN", "ENCARGADO")
                         .requestMatchers("/api/cobro/tickets", "/api/cobro/tickets/**").hasAnyRole("ADMIN", "ENCARGADO")
                         .anyRequest().hasAnyRole("ADMIN", "EMPLEADO"))
                 .exceptionHandling(e -> e.authenticationEntryPoint(authenticationEntryPoint))

@@ -30,6 +30,9 @@ public class InformeCajaDto {
     /** Efectivo que debería haber además del fondo: cobros en efectivo + entradas − salidas. */
     private BigDecimal efectivoNeto;
 
+    /** Lo que se ha dejado de cobrar en el periodo por descuentos e invitaciones. */
+    private BigDecimal descuentos;
+
     private List<IvaDto> ivas;
     private List<VentasEmpleadoDto> porEmpleado;
     private List<MesaAbiertaDto> mesasAbiertas;

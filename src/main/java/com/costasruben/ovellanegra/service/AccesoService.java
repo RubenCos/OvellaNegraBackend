@@ -4,6 +4,7 @@ import com.costasruben.ovellanegra.dto.*;
 import com.costasruben.ovellanegra.entities.Dispositivo;
 import com.costasruben.ovellanegra.entities.Empleado;
 import com.costasruben.ovellanegra.entities.Restaurante;
+import com.costasruben.ovellanegra.enums.RolEmpleado;
 import com.costasruben.ovellanegra.repository.DispositivoRepository;
 import com.costasruben.ovellanegra.repository.EmpleadoRepository;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
@@ -71,6 +72,13 @@ public class AccesoService {
     @Transactional(readOnly = true)
     public List<EmpleadoDto> empleadosParaEntrar() {
         return empleadoRepository.findByActivoTrueOrderByNombreAsc().stream().map(EmpleadoDto::of).toList();
+    }
+
+    /** Quién puede firmar un cierre de caja: los encargados en activo. */
+    @Transactional(readOnly = true)
+    public List<String> responsables() {
+        return empleadoRepository.findByActivoTrueAndRolOrderByNombreAsc(RolEmpleado.ENCARGADO).stream()
+                .map(Empleado::getNombre).toList();
     }
 
     /**

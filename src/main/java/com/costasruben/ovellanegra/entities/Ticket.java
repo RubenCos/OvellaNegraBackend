@@ -36,6 +36,7 @@ public class Ticket {
     @Builder.Default
     private LocalDateTime fechaEmision = LocalDateTime.now();
 
+    /** Base imponible: sale del total, porque los precios llevan el IVA incluido. */
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal subtotal;
 
@@ -93,6 +94,10 @@ public class Ticket {
 
     @Column(length = 200)
     private String motivoAnulacion;
+
+    /** En una rectificativa, por qué se devolvió, si lo apuntaron. */
+    @Column(length = 200)
+    private String motivoDevolucion;
 
     /** Día de expedición: el del cobro que la liquida (el del TPV si fue sin conexión). Es el del QR impreso. */
     private LocalDate fechaExpedicion;

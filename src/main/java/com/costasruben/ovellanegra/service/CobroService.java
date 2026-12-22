@@ -2,6 +2,7 @@ package com.costasruben.ovellanegra.service;
 
 import com.costasruben.ovellanegra.dto.PagarTicketRequest;
 import com.costasruben.ovellanegra.dto.ReciboDto;
+import com.costasruben.ovellanegra.dto.DescuentoRequest;
 import com.costasruben.ovellanegra.dto.TicketDto;
 
 public interface CobroService {
@@ -14,6 +15,15 @@ public interface CobroService {
 
     /** Registra el pago y libera la mesa */
     TicketDto pagar(PagarTicketRequest request);
+
+    /** Descuento o invitación sobre lo que queda por cobrar: una línea, unas unidades suyas o toda la mesa. */
+    TicketDto descontar(Integer mesaNumero, DescuentoRequest request);
+
+    /**
+     * Cierra una mesa sin nada pendiente porque lo que queda está invitado. Si hubo algún cobro sale su
+     * factura; si todo es invitación, no hay factura.
+     */
+    TicketDto cerrarSinCobro(Integer mesaNumero, Long numeroTicket);
 
     /** Consulta ticket activo por ID interno */
     TicketDto obtenerTicketActivo(Long mesaId);
