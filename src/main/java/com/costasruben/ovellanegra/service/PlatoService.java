@@ -16,5 +16,7 @@ public interface PlatoService {
     PlatoDto actualizar(Long id, PlatoDto dto);
     void cambiarDisponibilidad(Long id, boolean disponible);
     void actualizarRaciones(Long id, BigDecimal raciones);
+    PlatoDto actualizarHabituales(Long id, BigDecimal raciones);
+    PlatoDto sugerir(Long id, boolean activa, boolean soloHoy);
     void eliminar(Long id);
 }

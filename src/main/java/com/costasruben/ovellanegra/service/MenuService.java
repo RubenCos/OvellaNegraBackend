@@ -25,10 +25,12 @@ public class MenuService {
 
     private final PlatoRepository platos;
     private final MenuPlatoRepository menuPlatos;
+    private final TiempoRealPublisher tiempoReal;
 
-    public MenuService(PlatoRepository platos, MenuPlatoRepository menuPlatos) {
+    public MenuService(PlatoRepository platos, MenuPlatoRepository menuPlatos, TiempoRealPublisher tiempoReal) {
         this.platos = platos;
         this.menuPlatos = menuPlatos;
+        this.tiempoReal = tiempoReal;
     }
 
     @Transactional(readOnly = true)
@@ -44,7 +46,7 @@ public class MenuService {
     public List<MenuDto> disponibles() {
         return listar().stream().filter(MenuDto::disponible)
                 .map(m -> new MenuDto(m.id(), m.nombre(), m.descripcion(), m.precio(), true,
-                        m.platos().stream().filter(p -> Boolean.TRUE.equals(p.disponible())).toList()))
+                        m.platos().stream().filter(p -> Boolean.TRUE.equals(p.disponible())).toList(), m.dias()))
                 .toList();
     }
 
@@ -65,7 +67,10 @@ public class MenuService {
         menu.setNombre(dto.nombre().trim());
         menu.setDescripcion(dto.descripcion() == null || dto.descripcion().isBlank() ? null : dto.descripcion().trim());
         menu.setPrecio(dto.precio());
-        menu.setDisponible(dto.disponible());
+        boolean otrosDias = dto.dias() != null && !dto.dias().equals(menu.getDiasMenu());
+        if (otrosDias) menu.setDiasMenu(new HashSet<>(dto.dias()));
+        // Al cambiar los días se mira si hoy toca; si no, se respeta lo que se haya decidido para hoy.
+        menu.setDisponible(otrosDias && !dto.dias().isEmpty() ? JornadaService.saleHoy(menu) : dto.disponible());
         Plato guardado = platos.save(menu);
 
         menuPlatos.deleteByMenuId(guardado.getId());
@@ -76,6 +81,7 @@ public class MenuService {
             if (plato.getCategoria() == CategoriaPlato.MENU) throw new RestauranteException("Un menú no puede ir dentro de otro.");
             elegibles.add(menuPlatos.save(new MenuPlato(guardado, plato, p.parte(), p.suplemento())));
         }
+        tiempoReal.carta();
         return dto(guardado, elegibles);
     }
 
@@ -94,6 +100,6 @@ public class MenuService {
     private static MenuDto dto(Plato m, List<MenuPlato> elegibles) {
         return new MenuDto(m.getId(), m.getNombre(), m.getDescripcion(), m.getPrecio(), Boolean.TRUE.equals(m.getDisponible()),
                 elegibles.stream().map(mp -> new MenuPlatoDto(mp.getPlato().getId(), mp.getPlato().getNombre(), mp.getParte(),
-                        mp.getSuplemento(), mp.getPlato().getDisponible())).toList());
+                        mp.getSuplemento(), mp.getPlato().getDisponible())).toList(), Set.copyOf(m.getDiasMenu()));
     }
 }

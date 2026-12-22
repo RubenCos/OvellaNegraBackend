@@ -2,6 +2,7 @@ package com.costasruben.ovellanegra.entities;
 
 import jakarta.persistence.*;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
@@ -68,6 +69,9 @@ public class Restaurante {
     @Embedded
     private Diseno diseno;
 
+    /** El último día para el que se preparó la carta (JornadaService). Null hasta la primera vez. */
+    private LocalDate jornada;
+
     /** Los clientes pueden pedir con el QR de su mesa. Lo activa el dueño. */
     @Column(nullable = false, columnDefinition = "boolean default false")
     private boolean pedidosMesa;
@@ -121,6 +125,8 @@ public class Restaurante {
     /** Null en quien no ha elegido nada: Hibernate no crea el objeto si todas sus columnas están vacías. */
     public Diseno getDiseno() { return diseno == null ? Diseno.INICIAL : diseno; }
     public void setDiseno(Diseno diseno) { this.diseno = diseno; }
+    public LocalDate getJornada() { return jornada; }
+    public void setJornada(LocalDate jornada) { this.jornada = jornada; }
     public void cambiarPin(String pinHash) { this.pinHash = pinHash; }
     public boolean isPedidosMesa() { return pedidosMesa; }
     public void setPedidosMesa(boolean pedidosMesa) { this.pedidosMesa = pedidosMesa; }

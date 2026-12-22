@@ -6,8 +6,8 @@
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.0-brightgreen?logo=springboot)](#)
 [![MySQL](https://img.shields.io/badge/MySQL-8-4479A1?logo=mysql&logoColor=white)](#)
 [![WebSocket](https://img.shields.io/badge/WebSocket-STOMP%2FSockJS-blue)](#)
-[![Tests](https://img.shields.io/badge/tests-432-success)](#testing)
-[![Version](https://img.shields.io/badge/version-1.0.17-informational)](#)
+[![Tests](https://img.shields.io/badge/tests-439-success)](#testing)
+[![Version](https://img.shields.io/badge/version-1.0.18-informational)](#)
 
 ---
 
@@ -44,6 +44,9 @@ El repositorio contiene el **backend** (Spring Boot). El **frontend** —backoff
 - **Extras y opciones** (`/api/opciones`, los cambia ADMIN): grupos con mínimo, máximo y suplemento, propios de un plato (`grupoIds`) o para todos. Al pedir, cada línea manda `opcionIds`; el precio lo calcula el servidor y la línea guarda una copia, así que cambiar la carta no altera lo pedido.
 - **Alergias** de quien come cada plato (`alergias` en la línea): cocina las ve destacadas.
 - **Menú del día** (`/api/menus`): un precio y, de cada parte (primero, segundo, postre, bebida), los platos a elegir, con suplemento si lo llevan. En la cuenta es una línea; a cocina van sus platos, cada uno en su curso y a 0 €. Se anula, se invita y se cobra entero.
+  - Con `dias` sale solo esos días de la semana. Sin ellos se enciende y se apaga a mano.
+  - Un plato `soloMenu` no tiene precio ni se pide suelto: solo se elige dentro de un menú.
+- **Preparar el día** (dueño o encargado). A las 6:00 `JornadaService` deja la carta lista: vuelven las raciones habituales (`PATCH /api/carta/{id}/raciones-habituales`), se quitan las sugerencias de «solo hoy» (`PATCH /api/carta/{id}/sugerencia?activa&soloHoy`) y sale el menú que toca. Lo demás, también lo agotado sin raciones habituales, se queda como esté. Si el servidor estaba apagado a esa hora, se hace al arrancar.
 - Anulación de platos sin cobrar (`POST /api/comandas/{id}/lineas/{lineaId}/anular`, `{cantidad, motivo}`): lo que cocina aún no ha empezado lo anula cualquiera; lo que ya está en preparación o listo, solo encargado o admin y con motivo. Devuelve las raciones a la carta, queda registrado quién, qué y por qué, y si la mesa se queda vacía vuelve a estar libre. No deja la cuenta por debajo de lo ya cobrado.
 
 **💳 Cobro y caja**
@@ -60,7 +63,7 @@ El repositorio contiene el **backend** (Spring Boot). El **frontend** —backoff
 - Arqueo ciego opcional: quien cierra en el TPV cuenta sin ver cuánto debería haber. Con mesas abiertas, el cierre pide confirmación (`409` con la lista) y el Z deja constancia de quién lo forzó.
 
 **🍽️ Backoffice de administración**
-- Gestión de carta: alta/edición de platos, disponibilidad, raciones disponibles hoy, alérgenos, fotos.
+- Gestión de carta (dueño y encargado; borrar, solo el dueño): alta/edición de platos, disponibilidad, raciones disponibles hoy, alérgenos, fotos.
 - Dashboard con pulso del servicio en vivo (mesas, comandas activas, cobros pendientes).
 - **Módulo de inventariado contratable por restaurante**: control de stock de ingredientes, recetas (relación plato↔ingrediente) y descuento automático de stock al despachar cada plato. Lo activa o desactiva la plataforma según lo contratado (`PATCH /api/plataforma/restaurantes/{id}/modulos`); si no lo tiene, sus endpoints responden 403 y no se descuenta stock.
 
@@ -116,7 +119,7 @@ Cada restaurante es un *tenant*. Todas las tablas de negocio llevan `restaurante
 |---|---|---|
 | `/topic/{rid}/cocina` | Cada alta o cambio de comanda | Solo personal (CONNECT con `Authorization: Bearer <jwt>`) |
 | `/topic/{rid}/mesa/{mesaId}` | Estado de los pedidos de esa mesa | Solo personal |
-| `/topic/{rid}/carta` | `{platoId, disponible, racionesDisponibles}` al cambiar raciones o disponibilidad | Personal y cliente (CONNECT con cabecera `restaurante: <slug>`) |
+| `/topic/{rid}/carta` | `{platoId, disponible, racionesDisponibles}` al cambiar raciones o disponibilidad. Sin `platoId` ha cambiado algo más y hay que volver a pedir la carta | Personal y cliente (CONNECT con cabecera `restaurante: <slug>`) |
 | `/topic/{rid}/pedidos` | Un pedido hecho desde un móvil, al llegar y al atenderlo | Solo personal |
 | `/topic/{rid}/sala` | `{id, numero, zonaId, estado}` cada vez que una mesa se ocupa, pide la cuenta o se libera | Solo personal |
 
@@ -278,7 +281,7 @@ El dueño cambia su PIN con `PATCH /api/config/pin {actual, nuevo}`.
 
 ## Testing
 
-432 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, el arqueo ciego, la numeración de los Z por restaurante, la anulación de platos por rol, la cuenta a partes iguales, cuatro TPV sacando la cuenta a la vez (un solo ticket), el circuito de cocina (cursos, empezar, despachar, servir y marchar), la idempotencia y la numeración de tickets, el cobro sin conexión reenviado, el CORS en los 401 y 403, `PlataformaIntegracionTest` que suspender o revocar corta los tokens ya emitidos, los contactos de cada restaurante, la demo sin NIF y el acceso de soporte de un solo uso, `CambioMesaIntegracionTest` mover y juntar mesas (con cobros a medias, dos cambios cruzados a la vez y otro restaurante) y `VerifactuIntegracionTest` el cobro con su registro, las devoluciones parcial y total con sus rectificativas y la caja, los descuentos y la mesa invitada, dos cobros a la vez formando una sola cadena, la factura completa, el canje, la corrección, las anulaciones y el reenvío de un rechazado contra el simulador, y que en los informes y en el CSV cada venta suma una sola vez. La huella se prueba con los ejemplos oficiales de la AEAT y el XML de los envíos se valida con sus XSD (`src/test/resources/verifactu`), también en `SimuladorAeat`, el servicio SOAP de pruebas con el que se prueba el envío: recuerda qué facturas tiene y rechaza las combinaciones que la AEAT no admite. Cobertura deliberada de casos positivos y negativos.
+439 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, el arqueo ciego, la numeración de los Z por restaurante, la anulación de platos por rol, la cuenta a partes iguales, cuatro TPV sacando la cuenta a la vez (un solo ticket), el circuito de cocina (cursos, empezar, despachar, servir y marchar), la idempotencia y la numeración de tickets, el cobro sin conexión reenviado, el CORS en los 401 y 403, `PlataformaIntegracionTest` que suspender o revocar corta los tokens ya emitidos, los contactos de cada restaurante, la demo sin NIF y el acceso de soporte de un solo uso, `JornadaIntegracionTest` lo que cambia solo cada mañana, los platos solo de menú y quién puede tocar la carta y el inventario, `CambioMesaIntegracionTest` mover y juntar mesas (con cobros a medias, dos cambios cruzados a la vez y otro restaurante) y `VerifactuIntegracionTest` el cobro con su registro, las devoluciones parcial y total con sus rectificativas y la caja, los descuentos y la mesa invitada, dos cobros a la vez formando una sola cadena, la factura completa, el canje, la corrección, las anulaciones y el reenvío de un rechazado contra el simulador, y que en los informes y en el CSV cada venta suma una sola vez. La huella se prueba con los ejemplos oficiales de la AEAT y el XML de los envíos se valida con sus XSD (`src/test/resources/verifactu`), también en `SimuladorAeat`, el servicio SOAP de pruebas con el que se prueba el envío: recuerda qué facturas tiene y rechaza las combinaciones que la AEAT no admite. Cobertura deliberada de casos positivos y negativos.
 
 Requiere un MySQL local con la base `restaurante_db` y las credenciales en `env.properties`.
 

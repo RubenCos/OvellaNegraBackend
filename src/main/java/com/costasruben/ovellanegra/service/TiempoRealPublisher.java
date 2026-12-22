@@ -46,6 +46,11 @@ public class TiempoRealPublisher {
                 new CartaEvento(plato.getId(), Boolean.TRUE.equals(plato.getDisponible()), plato.getRacionesDisponibles()));
     }
 
+    /** La carta ha cambiado en algo más que las raciones de un plato: quien la tenga abierta la vuelve a pedir. */
+    public void carta() {
+        enviar(base() + "/carta", new CartaEvento(null, false, null));
+    }
+
     public void mesa(Mesa mesa) {
         enviar(base() + "/sala", new MesaEvento(mesa.getId(), mesa.getNumero(),
                 mesa.getZona() == null ? null : mesa.getZona().getId(), mesa.getEstado()));

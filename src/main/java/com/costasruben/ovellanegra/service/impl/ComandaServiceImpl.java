@@ -168,6 +168,9 @@ public class ComandaServiceImpl implements ComandaService {
     private List<LineaComanda> construirLineas(Comanda comanda, CrearComandaRequest.LineaRequest lr, Envio envio) {
         Plato plato = platoRepository.findById(lr.getPlatoId())
                 .orElseThrow(() -> new EntityNotFoundException("Plato no encontrado: " + lr.getPlatoId()));
+        // Lo comprueba también el servidor: un TPV sin actualizar no sabe que no se vende suelto.
+        if (plato.getSoloMenu() && !envio.sinConexion())
+            throw new RestauranteException("'" + plato.getNombre() + "' solo se sirve dentro del menú del día.");
         if (plato.getCategoria() != CategoriaPlato.MENU)
             return List.of(construirLinea(comanda, plato, lr, envio));
         // Un menú por línea, aunque sean iguales: así se anula o se invita entero, con sus platos.

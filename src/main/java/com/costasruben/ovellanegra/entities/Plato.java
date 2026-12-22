@@ -13,6 +13,7 @@ import org.hibernate.type.SqlTypes;
 import lombok.*;
 
 import java.math.BigDecimal;
+import java.time.DayOfWeek;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -59,10 +60,14 @@ public class Plato {
 
     /**
      * Raciones que quedan hoy. Null = sin límite (control manual vía {@link #disponible}).
-     * Lo fija el encargado a mano cada día; no hay reinicio automático.
+     * Bajan al vender y las cambia el encargado.
      */
     @Column(precision = 6, scale = 1)
     private BigDecimal racionesDisponibles;
+
+    /** Las que vuelve a tener cada mañana (JornadaService). Null = no se tocan solas. */
+    @Column(precision = 6, scale = 1)
+    private BigDecimal racionesHabituales;
 
     @Column(nullable = false)
     @Builder.Default
@@ -75,6 +80,26 @@ public class Plato {
     @Column(nullable = false, columnDefinition = "boolean default false")
     @Builder.Default
     private Boolean sugerencia = false;
+
+    /** La sugerencia dura hasta que acabe el día; si no, hasta que alguien la quite. */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private Boolean sugerenciaSoloHoy = false;
+
+    /** Solo se puede elegir dentro de un menú del día: no sale suelto ni tiene precio propio. */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private Boolean soloMenu = false;
+
+    /** En un menú del día, los días en que sale solo. Vacío = se enciende y se apaga a mano. */
+    @ElementCollection
+    @CollectionTable(name = "plato_dias", joinColumns = @JoinColumn(name = "plato_id"))
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "dia", length = 10)
+    @BatchSize(size = 100)
+    @Builder.Default
+    private Set<DayOfWeek> diasMenu = new HashSet<>();
 
     /** Sale en los accesos directos de la venta rápida: el café, la caña. */
     @Column(nullable = false, columnDefinition = "boolean default false")
@@ -105,6 +130,39 @@ public class Plato {
     @Column(name = "alergeno")
     @Builder.Default
     private Set<Alergeno> alergenos = new HashSet<>();
+
+    /**
+     * Un plato de la categoría Sugerencias que hoy no toca: queda guardado para otro día, sin salir en ningún sitio.
+     * No es lo mismo que agotado, que sigue saliendo.
+     */
+    public boolean guardada() {
+        return categoria == CategoriaPlato.SUGERENCIA && sugerenciaSoloHoy && !sugerencia;
+    }
+
+    /**
+     * Pone o quita la sugerencia. Un plato de la carta solo gana o pierde el destacado; uno que es de Sugerencias
+     * no tiene otro sitio donde salir, así que al quitarlo se guarda y al ponerlo vuelve con sus raciones.
+     */
+    public void sugerir(boolean activa, boolean soloHoy) {
+        if (categoria == CategoriaPlato.SUGERENCIA) {
+            if (activa && guardada() && racionesDisponibles != null) racionesDisponibles = racionesHabituales;
+            if (!activa || guardada()) disponible = activa;
+            sugerenciaSoloHoy = !activa || soloHoy;
+        } else {
+            sugerenciaSoloHoy = activa && soloHoy;
+        }
+        sugerencia = activa;
+    }
+
+    /** Lo que cambia solo al empezar un día. Lo demás, también lo agotado sin raciones habituales, se queda como esté. */
+    public void empezarDia(DayOfWeek dia) {
+        if (racionesHabituales != null && !guardada()) {
+            racionesDisponibles = racionesHabituales;
+            disponible = racionesHabituales.signum() > 0;
+        }
+        if (sugerencia && sugerenciaSoloHoy) sugerir(false, false);
+        if (categoria == CategoriaPlato.MENU && !diasMenu.isEmpty()) disponible = diasMenu.contains(dia);
+    }
 
     /**
      * Solo en INSERT: si no se asignó responsable explícitamente,

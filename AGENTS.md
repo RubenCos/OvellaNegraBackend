@@ -80,6 +80,11 @@ Paquete base: `com.costasruben.ovellanegra`.
 - Una mesa puede tener varias comandas activas: `findComandasActivasPorMesa` es una lista, y lo que se haga con la mesa (marchar, servir, cobrar) va a todas.
 - `Mesa.comandas` tiene `orphanRemoval`: para cambiar una comanda de mesa se usa `setMesa`, sin tocar la lista, o Hibernate la borra.
 
+### El día y la carta
+- El día empieza a las 6:00 (`JornadaService.dia`). Lo que se reponga o caduque solo va en `Plato.empezarDia`, no en otra tarea programada.
+- Un plato de la categoría `SUGERENCIA` que hoy no toca está **guardado** (`Plato.guardada`), que no es lo mismo que agotado. La sugerencia se cambia con `Plato.sugerir`, nunca con el campo a secas.
+- Un cambio en la carta que no sea solo de raciones avisa con `TiempoRealPublisher.carta()`.
+
 ### Menú del día
 - Un menú es un `Plato` de la categoría `MENU` más sus `MenuPlato`. Al pedirlo salen una línea que se cobra (`LineaComanda.esMenu`) y las de sus platos, a 0 € (`esDeMenu`), unidas por `menuGrupo`.
 - Lo que sume, cobre, descuente o devuelva trabaja con `CobroServiceImpl.cobrables`; lo de cocina, con los platos. Una cosa nueva sobre líneas tiene que decidir cuál de las dos quiere.
@@ -100,7 +105,7 @@ Paquete base: `com.costasruben.ovellanegra`.
 **Endpoint nuevo**
 1. DTO `record` con validación (`@NotBlank`, `@Valid`...).
 2. Lógica en un servicio.
-3. Permisos en `SecurityConfig`. Lo no declarado queda abierto a `ADMIN` y a cualquier `EMPLEADO`, incluido un camarero.
+3. Permisos en `SecurityConfig`. Lo no declarado queda abierto a `ADMIN` y a cualquier `EMPLEADO`, incluido un camarero: así estuvieron la carta y el inventario hasta la 1.0.18.
 4. Tests positivos y negativos: la capa REST con `@WebMvcTest`, y los permisos en un `@SpringBootTest`, porque los `@WebMvcTest` van con `addFilters = false` y no los comprueban.
 5. Petición en la colección de Postman «OvellaNegra SaaS API».
 6. Regenerar los tipos del frontend (en su `AGENTS.md`).

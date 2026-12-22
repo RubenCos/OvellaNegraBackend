@@ -55,16 +55,20 @@ public class PlatoServiceImpl implements PlatoService {
     @Transactional
     public PlatoDto crear(PlatoDto dto) {
         noEsMenu(dto.getCategoria());
+        boolean soloMenu = Boolean.TRUE.equals(dto.getSoloMenu());
+        boolean sugerencia = !soloMenu && Boolean.TRUE.equals(dto.getSugerencia());
         Plato plato = Plato.builder()
                 .nombre(dto.getNombre())
                 .descripcion(dto.getDescripcion())
-                .precio(dto.getPrecio())
+                .precio(soloMenu ? BigDecimal.ZERO : dto.getPrecio())
+                .soloMenu(soloMenu)
                 .categoria(dto.getCategoria())
                 .disponible(dto.getDisponible() != null ? dto.getDisponible() : true)
                 .imagenUrl(dto.getImagenUrl())
                 .subcategoria(dto.getSubcategoria())
-                .accesoDirecto(Boolean.TRUE.equals(dto.getAccesoDirecto()))
-                .sugerencia(Boolean.TRUE.equals(dto.getSugerencia()))
+                .accesoDirecto(!soloMenu && Boolean.TRUE.equals(dto.getAccesoDirecto()))
+                .sugerencia(sugerencia)
+                .sugerenciaSoloHoy(sugerencia && Boolean.TRUE.equals(dto.getSugerenciaSoloHoy()))
                 // Si el frontend envía responsable explícito, se usa; si no, @PrePersist lo deriva
                 .responsable(dto.getResponsable() != null
                         ? dto.getResponsable()
@@ -74,7 +78,9 @@ public class PlatoServiceImpl implements PlatoService {
                 .permiteMediaRacion(dto.getPermiteMediaRacion() != null ? dto.getPermiteMediaRacion() : false)
                 .precioMediaRacion(dto.getPrecioMediaRacion())
                 .build();
-        return toDto(platoRepository.save(plato));
+        PlatoDto creado = toDto(platoRepository.save(plato));
+        tiempoReal.carta();
+        return creado;
     }
 
     @Override
@@ -89,7 +95,16 @@ public class PlatoServiceImpl implements PlatoService {
         plato.setImagenUrl(dto.getImagenUrl());
         plato.setSubcategoria(dto.getSubcategoria());
         if (dto.getAccesoDirecto() != null) plato.setAccesoDirecto(dto.getAccesoDirecto());
-        if (dto.getSugerencia() != null) plato.setSugerencia(dto.getSugerencia());
+        // Sin decir nada de «solo hoy» se respeta lo que tuviera: un cliente anterior lo reenvía sin saber que existe.
+        if (dto.getSugerencia() != null && !dto.getSugerencia().equals(plato.getSugerencia()))
+            plato.sugerir(dto.getSugerencia(), Boolean.TRUE.equals(dto.getSugerenciaSoloHoy()));
+        if (dto.getSoloMenu() != null) plato.setSoloMenu(dto.getSoloMenu() && plato.getCategoria() != CategoriaPlato.MENU);
+        if (plato.getSoloMenu()) {
+            plato.setPrecio(BigDecimal.ZERO);
+            plato.setAccesoDirecto(false);
+            plato.setSugerencia(false);
+            plato.setSugerenciaSoloHoy(false);
+        }
         if (dto.getResponsable() != null) {
             plato.setResponsable(dto.getResponsable());
         }
@@ -99,26 +114,31 @@ public class PlatoServiceImpl implements PlatoService {
         if (dto.getGrupoIds() != null) plato.setGrupoIds(grupos(dto));
         plato.setPermiteMediaRacion(dto.getPermiteMediaRacion() != null ? dto.getPermiteMediaRacion() : false);
         plato.setPrecioMediaRacion(dto.getPrecioMediaRacion());
-        return toDto(platoRepository.save(plato));
+        PlatoDto guardado = toDto(platoRepository.save(plato));
+        tiempoReal.carta();
+        return guardado;
     }
 
     @Override
     @Transactional
     public void cambiarDisponibilidad(Long id, boolean disponible) {
         Plato plato = findById(id);
-        plato.setDisponible(disponible);
+        if (disponible && plato.guardada()) {
+            plato.sugerir(true, true);
+            tiempoReal.carta();
+        } else plato.setDisponible(disponible);
         platoRepository.save(plato);
         tiempoReal.plato(plato);
     }
 
     /**
-     * Fija las raciones disponibles hoy (lo hace el encargado a mano, sin
-     * reinicio automático). Un valor > 0 reactiva el plato en la carta; 0 lo
+     * Fija las raciones disponibles hoy. Un valor > 0 reactiva el plato en la carta; 0 lo
      * oculta. Null borra el límite y devuelve el control a `disponible` manual.
      */
     @Override
     @Transactional
     public void actualizarRaciones(Long id, BigDecimal raciones) {
+        noNegativas(raciones);
         Plato plato = findById(id);
         plato.setRacionesDisponibles(raciones);
         if (raciones != null) {
@@ -126,6 +146,38 @@ public class PlatoServiceImpl implements PlatoService {
         }
         platoRepository.save(plato);
         tiempoReal.plato(plato);
+    }
+
+    /** Las que tendrá cada mañana. Si hoy no llevaba la cuenta, empieza ya con ellas. Null deja de reponerlas. */
+    @Override
+    @Transactional
+    public PlatoDto actualizarHabituales(Long id, BigDecimal raciones) {
+        noNegativas(raciones);
+        Plato plato = findById(id);
+        plato.setRacionesHabituales(raciones);
+        if (raciones != null && plato.getRacionesDisponibles() == null && plato.getDisponible()) {
+            plato.setRacionesDisponibles(raciones);
+            plato.setDisponible(raciones.signum() > 0);
+        }
+        platoRepository.save(plato);
+        tiempoReal.plato(plato);
+        return toDto(plato);
+    }
+
+    @Override
+    @Transactional
+    public PlatoDto sugerir(Long id, boolean activa, boolean soloHoy) {
+        Plato plato = findById(id);
+        if (plato.getCategoria() == CategoriaPlato.MENU || plato.getSoloMenu())
+            throw new RestauranteException("'" + plato.getNombre() + "' no se vende suelto: no puede ser una sugerencia.");
+        plato.sugerir(activa, soloHoy);
+        platoRepository.save(plato);
+        tiempoReal.carta();
+        return toDto(plato);
+    }
+
+    private static void noNegativas(BigDecimal raciones) {
+        if (raciones != null && raciones.signum() < 0) throw new RestauranteException("Las raciones no pueden ser negativas.");
     }
 
     @Override
@@ -139,6 +191,7 @@ public class PlatoServiceImpl implements PlatoService {
         });
         menuPlatos.deleteByMenuId(id);
         platoRepository.delete(plato);
+        tiempoReal.carta();
     }
 
     private static void noEsMenu(CategoriaPlato categoria) {
@@ -170,11 +223,14 @@ public class PlatoServiceImpl implements PlatoService {
         dto.setImagenUrl(p.getImagenUrl());
         dto.setSubcategoria(p.getSubcategoria());
         dto.setSugerencia(p.getSugerencia());
+        dto.setSugerenciaSoloHoy(p.getSugerenciaSoloHoy());
+        dto.setSoloMenu(p.getSoloMenu());
         dto.setAccesoDirecto(p.getAccesoDirecto());
         dto.setResponsable(p.getResponsable());
         dto.setAlergenos(p.getAlergenos());
         dto.setGrupoIds(Set.copyOf(p.getGrupoIds()));
         dto.setRacionesDisponibles(p.getRacionesDisponibles());
+        dto.setRacionesHabituales(p.getRacionesHabituales());
         dto.setPermiteMediaRacion(p.getPermiteMediaRacion());
         dto.setPrecioMediaRacion(p.getPrecioMediaRacion());
         return dto;

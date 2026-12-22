@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
-/** Menús del día. Leer: ADMIN y empleados; cambiar: ADMIN. Se borran como un plato (DELETE /api/carta/{id}). */
+/** Menús del día. Leer: ADMIN y empleados; cambiar: ADMIN y ENCARGADO. Se borran como un plato (DELETE /api/carta/{id}). */
 @RestController
 @RequestMapping("/api/menus")
 public class MenuController {

@@ -43,7 +43,7 @@ public class CartaController {
         return platoService.obtenerPorId(id);
     }
 
-    /** POST /api/carta — crear plato (admin) */
+    /** POST /api/carta — crear plato. Cambiar la carta: ADMIN y ENCARGADO; borrar, solo ADMIN. */
     @PostMapping
     public ResponseEntity<PlatoDto> crear(@RequestBody PlatoDto dto) {
         return ResponseEntity.status(HttpStatus.CREATED).body(platoService.crear(dto));
@@ -67,6 +67,18 @@ public class CartaController {
     public ResponseEntity<Void> raciones(@PathVariable Long id, @RequestParam(required = false) BigDecimal cantidad) {
         platoService.actualizarRaciones(id, cantidad);
         return ResponseEntity.noContent().build();
+    }
+
+    /** PATCH /api/carta/{id}/raciones-habituales — las que vuelve a tener cada mañana (sin cantidad = no se reponen) */
+    @PatchMapping("/{id}/raciones-habituales")
+    public PlatoDto racionesHabituales(@PathVariable Long id, @RequestParam(required = false) BigDecimal cantidad) {
+        return platoService.actualizarHabituales(id, cantidad);
+    }
+
+    /** PATCH /api/carta/{id}/sugerencia — la pone o la quita; con soloHoy se quita sola al acabar el día */
+    @PatchMapping("/{id}/sugerencia")
+    public PlatoDto sugerencia(@PathVariable Long id, @RequestParam boolean activa, @RequestParam(defaultValue = "true") boolean soloHoy) {
+        return platoService.sugerir(id, activa, soloHoy);
     }
 
     /** DELETE /api/carta/{id} */

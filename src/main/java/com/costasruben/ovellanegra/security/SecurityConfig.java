@@ -66,8 +66,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/config/marca").hasAnyRole("ADMIN", "EMPLEADO", "DISPOSITIVO")
                         .requestMatchers(HttpMethod.GET, "/api/zonas/**").hasAnyRole("ADMIN", "EMPLEADO")
                         .requestMatchers("/api/zonas/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.GET, "/api/opciones", "/api/menus").hasAnyRole("ADMIN", "EMPLEADO")
-                        .requestMatchers("/api/opciones/**", "/api/menus/**").hasRole("ADMIN")
+                        // La carta la lee cualquiera que trabaje; la cambia quien prepara el día. Borrar, solo el dueño.
+                        .requestMatchers(HttpMethod.GET, "/api/opciones", "/api/menus", "/api/carta/**").hasAnyRole("ADMIN", "EMPLEADO")
+                        .requestMatchers(HttpMethod.DELETE, "/api/carta/**").hasRole("ADMIN")
+                        .requestMatchers("/api/carta/**", "/api/menus/**").hasAnyRole("ADMIN", "ENCARGADO")
+                        .requestMatchers("/api/opciones/**", "/api/inventario/**", "/api/plato-ingredientes/**", "/api/media/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/caja/cierre", "/api/caja/movimientos").hasAnyRole("ADMIN", "ENCARGADO")
                         .requestMatchers(HttpMethod.PATCH, "/api/config/caja", "/api/config/marca", "/api/config/pedidos", "/api/config/pin").hasRole("ADMIN")
                         .requestMatchers("/api/config/accesos").hasRole("ADMIN")
