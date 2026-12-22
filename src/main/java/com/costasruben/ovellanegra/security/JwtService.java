@@ -33,7 +33,8 @@ public class JwtService {
     /** Un turno largo; al día siguiente el empleado vuelve a meter su PIN. */
     private static final Duration VIDA_EMPLEADO = Duration.ofHours(12);
     /** Una jornada de trabajo en el panel de plataforma. */
-    private static final Duration VIDA_PLATAFORMA = Duration.ofHours(8);
+    private static final Duration VIDA_PLATAFORMA = Duration.ofHours(8);
+    private static final Duration VIDA_SOPORTE = Duration.ofHours(1);
 
     private final SecretKey key;
     private final long expirationMs;
@@ -70,6 +71,11 @@ public class JwtService {
     /** Token del operador del SaaS: sin restaurante, solo sirve para /api/plataforma/**. */
     public String generarTokenPlataforma(String usuario) {
         return base(usuario, null, TipoToken.PLATAFORMA, VIDA_PLATAFORMA).compact();
+    }
+
+    /** El operador ayudando en un backoffice: lo mismo que el dueño, durante una hora. */
+    public String generarTokenSoporte(String codigo, Long restauranteId) {
+        return base(codigo, restauranteId, TipoToken.ADMIN, VIDA_SOPORTE).compact();
     }
 
     private JwtBuilder base(String subject, Long restauranteId, TipoToken tipo, Duration vida) {

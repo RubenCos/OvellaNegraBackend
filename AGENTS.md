@@ -63,6 +63,7 @@ Paquete base: `com.costasruben.ovellanegra`.
 - Los `RegistroFacturacion` no se borran, y su huella y su XML no se tocan: cada uno enlaza con el anterior y cambiar uno rompe la cadena. Lo que la AEAT rechaza se corrige con un registro nuevo (`VerifactuService.reenviar`).
 - El formato de la huella y del XML lo fija la AEAT. `VerifactuXmlTest` lo comprueba con sus ejemplos oficiales y sus XSD, y `SimuladorAeat` aplica sus reglas de alta, subsanación y anulación: si fallan, lo que está mal es el código, no el test.
 - Los informes cuentan por factura y `fechaExpedicion`; la F3 no suma, porque su venta ya la suma la simplificada (`InformesService.cuenta`). La caja va por cobros: no mezcles las dos cuentas.
+- Un restaurante `demo` nunca lleva NIF: es lo que impide que sus ventas de mentira lleguen a la AEAT.
 - Un cierre Z es inmutable: guarda una copia del informe.
 
 ### Pedidos desde el móvil
@@ -85,7 +86,7 @@ Paquete base: `com.costasruben.ovellanegra`.
 - Solo se publica con `TiempoRealPublisher`, que espera al commit. No uses `SimpMessagingTemplate` directamente.
 
 ### Un solo proceso
-- El broker STOMP, `EstadoAccesoCache` y los tiempos de espera de `VerifactuEnvio` viven en memoria. Con dos instancias dejan de valer.
+- El broker STOMP, `EstadoAccesoCache`, los códigos de `SoporteService` y los tiempos de espera de `VerifactuEnvio` viven en memoria. Con dos instancias dejan de valer.
 - Cada arranque hace `alter table`. No arranques otro backend contra la misma base mientras uno trabaja: MySQL puede cortar un cobro a medias con un «Deadlock». Lo mismo pasa con dos `@SpringBootTest` en procesos distintos.
 
 ## Cómo hacer lo habitual

@@ -38,6 +38,7 @@ class AuthControllerTest {
     @MockitoBean private PasswordEncoder passwordEncoder;
     @MockitoBean private RestauranteRepository restauranteRepository;
     @MockitoBean private AccesoService accesoService;
+    @MockitoBean private com.costasruben.ovellanegra.service.SoporteService soporteService;
 
     private static String body(String codigo, String pin) {
         return "{\"codigo\":\"" + codigo + "\",\"pin\":\"" + pin + "\"}";

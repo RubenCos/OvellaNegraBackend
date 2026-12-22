@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 public record RestauranteDto(Long id, String nombre, String slug, String codigo, boolean inventarioHabilitado,
                              boolean activo, LocalDateTime fechaAlta, LocalDateTime suspendidoDesde,
                              String motivoSuspension, long dispositivosActivos, long empleadosActivos,
-                             LocalDateTime ultimaActividad, String nif, String razonSocial, String domicilio) {
+                             LocalDateTime ultimaActividad, String nif, String razonSocial, String domicilio, boolean demo) {
 
     public static RestauranteDto of(Restaurante r) {
         return of(r, 0, 0, null);
@@ -17,6 +17,6 @@ public record RestauranteDto(Long id, String nombre, String slug, String codigo,
     public static RestauranteDto of(Restaurante r, long dispositivos, long empleados, LocalDateTime ultimaActividad) {
         return new RestauranteDto(r.getId(), r.getNombre(), r.getSlug(), r.getCodigo(), r.isInventarioHabilitado(),
                 r.isActivo(), r.getFechaAlta(), r.getSuspendidoDesde(), r.getMotivoSuspension(),
-                dispositivos, empleados, ultimaActividad, r.getNif(), r.getRazonSocial(), r.getDomicilio());
+                dispositivos, empleados, ultimaActividad, r.getNif(), r.getRazonSocial(), r.getDomicilio(), r.isDemo());
     }
 }

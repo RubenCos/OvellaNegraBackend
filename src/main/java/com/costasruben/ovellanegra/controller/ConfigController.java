@@ -1,5 +1,11 @@
 package com.costasruben.ovellanegra.controller;
 
+import org.springframework.http.HttpStatus;
+import java.util.List;
+import com.costasruben.ovellanegra.service.SoporteService;
+import com.costasruben.ovellanegra.service.AccesoService;
+import com.costasruben.ovellanegra.dto.AccesoSoporteDto;
+import com.costasruben.ovellanegra.dto.CambiarMiPinRequest;
 import com.costasruben.ovellanegra.dto.CajaConfigDto;
 import com.costasruben.ovellanegra.dto.DatosFiscalesDto;
 import com.costasruben.ovellanegra.dto.MarcaDto;
@@ -30,15 +36,20 @@ public class ConfigController {
     private final CajaService cajaService;
     private final MarcaService marcaService;
     private final PedidoMesaService pedidos;
+    private final AccesoService acceso;
+    private final SoporteService soporte;
 
     private final String urlQr;
 
     public ConfigController(RestauranteRepository restauranteRepository, CajaService cajaService,
-                            MarcaService marcaService, PedidoMesaService pedidos, @Value("${verifactu.url-qr}") String urlQr) {
+                            MarcaService marcaService, PedidoMesaService pedidos, AccesoService acceso, SoporteService soporte,
+                            @Value("${verifactu.url-qr}") String urlQr) {
         this.restauranteRepository = restauranteRepository;
         this.cajaService = cajaService;
         this.marcaService = marcaService;
         this.pedidos = pedidos;
+        this.acceso = acceso;
+        this.soporte = soporte;
         this.urlQr = urlQr;
     }
 
@@ -46,7 +57,7 @@ public class ConfigController {
     @GetMapping("/fiscal")
     public DatosFiscalesDto fiscal() {
         Restaurante r = restauranteActual();
-        return new DatosFiscalesDto(r.getNif(), r.getRazonSocial(), r.getDomicilio(), urlQr);
+        return new DatosFiscalesDto(r.getNif(), r.getRazonSocial(), r.getDomicilio(), urlQr, r.isDemo());
     }
 
     /** GET /api/config/marca — nombre, logo y color. También un dispositivo sin nadie dentro. */
@@ -89,6 +100,19 @@ public class ConfigController {
     @PatchMapping("/caja")
     public CajaConfigDto guardarCaja(@Valid @RequestBody CajaConfigDto config) {
         return cajaService.guardarConfig(config);
+    }
+
+    /** PATCH /api/config/pin — el dueño cambia su PIN con el actual. Solo ADMIN. */
+    @PatchMapping("/pin")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cambiarPin(@Valid @RequestBody CambiarMiPinRequest request) {
+        acceso.cambiarPinRestaurante(request);
+    }
+
+    /** GET /api/config/accesos — cuándo ha entrado el soporte de OvellaNegra. Solo ADMIN. */
+    @GetMapping("/accesos")
+    public List<AccesoSoporteDto> accesos() {
+        return soporte.ultimos();
     }
 
     private Restaurante restauranteActual() {

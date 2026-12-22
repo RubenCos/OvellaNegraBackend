@@ -10,4 +10,6 @@ public record CrearRestauranteRequest(
         @NotBlank @Size(max = 60) String codigo,
         @NotBlank @Size(min = 4, max = 20) String pin,
         boolean inventarioHabilitado,
-        String nif, @Size(max = 120) String razonSocial, @Size(max = 200) String domicilio) {}
+        String nif, @Size(max = 120) String razonSocial, @Size(max = 200) String domicilio,
+        /* Con carta, zonas y mesas de ejemplo. No admite NIF. */
+        Boolean demo) {}

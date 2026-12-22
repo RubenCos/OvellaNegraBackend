@@ -1,5 +1,7 @@
 package com.costasruben.ovellanegra.service;
 
+import com.costasruben.ovellanegra.tenant.TenantContext;
+import com.costasruben.ovellanegra.exception.RestauranteException;
 import com.costasruben.ovellanegra.dto.*;
 import com.costasruben.ovellanegra.entities.Dispositivo;
 import com.costasruben.ovellanegra.entities.Empleado;
@@ -146,6 +148,15 @@ public class AccesoService {
         e.setPinHash(passwordEncoder.encode(req.pin()));
         e.setIntentosFallidos(0);
         e.setBloqueadoHasta(null);
+    }
+
+    /** El PIN del dueño. Uno equivocado es un 400: con un 401 el backoffice daría la sesión por perdida. */
+    @Transactional
+    public void cambiarPinRestaurante(CambiarMiPinRequest req) {
+        Restaurante r = restauranteRepository.findById(TenantContext.requerido())
+                .orElseThrow(() -> new EntityNotFoundException("Restaurante no encontrado"));
+        if (!passwordEncoder.matches(req.actual(), r.getPinHash())) throw new RestauranteException("El PIN actual no es correcto.");
+        r.cambiarPin(passwordEncoder.encode(req.nuevo()));
     }
 
     @Transactional(readOnly = true)

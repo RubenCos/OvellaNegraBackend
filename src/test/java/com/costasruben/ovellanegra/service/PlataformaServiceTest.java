@@ -36,9 +36,11 @@ class PlataformaServiceTest {
     private final AccesoService acceso = mock(AccesoService.class);
     private final TenantRunner tenantRunner = mock(TenantRunner.class);
     private final EstadoAccesoCache estado = mock(EstadoAccesoCache.class);
+    private final com.costasruben.ovellanegra.repository.ContactoRestauranteRepository contactos = mock(com.costasruben.ovellanegra.repository.ContactoRestauranteRepository.class);
+    private final DemoService demo = mock(DemoService.class);
 
     private PlataformaService servicio(String usuario, String hash) {
-        return new PlataformaService(repo, encoder, jwt, zonas, acceso, tenantRunner, estado, usuario, hash);
+        return new PlataformaService(repo, encoder, jwt, zonas, acceso, tenantRunner, estado, contactos, demo, usuario, hash);
     }
 
     private final PlataformaService servicio = servicio("operador", encoder.encode("secreta"));
@@ -90,7 +92,7 @@ class PlataformaServiceTest {
             ReflectionTestUtils.setField(r, "id", 3L);
             return r;
         });
-        RestauranteDto dto = servicio.crear(new CrearRestauranteRequest("Casa Pepe", "casa-pepe", "pepe", "1234", false, null, null, null));
+        RestauranteDto dto = servicio.crear(new CrearRestauranteRequest("Casa Pepe", "casa-pepe", "pepe", "1234", false, null, null, null, null));
         assertThat(dto.codigo()).isEqualTo("PEPE");
         assertThat(dto.activo()).isTrue();
         assertThat(dto.fechaAlta()).isNotNull();
@@ -100,7 +102,7 @@ class PlataformaServiceTest {
     @Test
     void crear_conCodigoDuplicado_falla() {
         when(repo.existsByCodigoIgnoreCase("pepe")).thenReturn(true);
-        assertThatThrownBy(() -> servicio.crear(new CrearRestauranteRequest("Casa Pepe", "casa-pepe", "pepe", "1234", false, null, null, null)))
+        assertThatThrownBy(() -> servicio.crear(new CrearRestauranteRequest("Casa Pepe", "casa-pepe", "pepe", "1234", false, null, null, null, null)))
                 .isInstanceOf(RestauranteException.class);
         verify(repo, never()).save(any());
     }
@@ -129,7 +131,7 @@ class PlataformaServiceTest {
     void detalle_traeLosDispositivosDentroDelTenant() {
         Restaurante a = casa(1L);
         when(repo.findAllByOrderByNombreAsc()).thenReturn(List.of(a));
-        when(tenantRunner.enTenant(eq(1L), any(Supplier.class))).thenReturn(List.of());
+        when(tenantRunner.enTenant(eq(1L), any(Supplier.class))).thenAnswer(inv -> ((Supplier<?>) inv.getArgument(1)).get());
         RestauranteDetalleDto d = servicio.detalle(1L);
         assertThat(d.restaurante().id()).isEqualTo(1L);
         verify(tenantRunner).enTenant(eq(1L), any(Supplier.class));
@@ -165,9 +167,28 @@ class PlataformaServiceTest {
     @Test
     void restablecerPin_devuelve6CifrasYGuardaSuHash() {
         Restaurante r = casa(1L);
-        String pin = servicio.restablecerPin(1L).pin();
+        String pin = servicio.restablecerPin(1L, null).pin();
         assertThat(pin).matches("\\d{6}");
         assertThat(encoder.matches(pin, r.getPinHash())).isTrue();
+    }
+
+    @Test
+    void restablecerPin_conElElegido_guardaEse() {
+        Restaurante r = casa(1L);
+        assertThat(servicio.restablecerPin(1L, "2468").pin()).isEqualTo("2468");
+        assertThat(encoder.matches("2468", r.getPinHash())).isTrue();
+    }
+
+    @Test
+    void demo_conNif_noSeCreaNiLoAdmiteDespues() {
+        assertThatThrownBy(() -> servicio.crear(new CrearRestauranteRequest("Demo", "demo", "demo", "1234", false,
+                "B12345674", null, null, true))).isInstanceOf(RestauranteException.class).hasMessageContaining("demo");
+        verify(repo, never()).save(any());
+        Restaurante r = casa(1L);
+        r.marcarDemo();
+        assertThatThrownBy(() -> servicio.cambiarDatosFiscales(1L, new DatosFiscalesRequest("B12345674", "Demo SL", "Rúa 1")))
+                .isInstanceOf(RestauranteException.class);
+        assertThat(r.getNif()).isNull();
     }
 
     @Test
@@ -198,7 +219,7 @@ class PlataformaServiceTest {
     void crear_conNif_loNormalizaYUsaElNombreSiNoHayRazonSocial() {
         when(repo.save(any())).thenAnswer(inv -> inv.getArgument(0));
         RestauranteDto dto = servicio.crear(new CrearRestauranteRequest("Casa Pepe", "casa-pepe", "pepe", "1234", false,
-                "b-12345674", " ", null));
+                "b-12345674", " ", null, null));
         assertThat(dto.nif()).isEqualTo("B12345674");
         assertThat(dto.razonSocial()).isEqualTo("Casa Pepe");
     }
@@ -206,7 +227,7 @@ class PlataformaServiceTest {
     @Test
     void crear_conNifInvalido_falla() {
         assertThatThrownBy(() -> servicio.crear(new CrearRestauranteRequest("Casa Pepe", "casa-pepe", "pepe", "1234", false,
-                "B12345675", "Casa Pepe SL", null)))
+                "B12345675", "Casa Pepe SL", null, null)))
                 .isInstanceOf(RestauranteException.class).hasMessageContaining("NIF");
         verify(repo, never()).save(any());
     }

@@ -1,5 +1,6 @@
 package com.costasruben.ovellanegra.controller;
 
+import com.costasruben.ovellanegra.service.SoporteService;
 import com.costasruben.ovellanegra.dto.*;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
 import com.costasruben.ovellanegra.security.JwtService;
@@ -16,11 +17,12 @@ import java.time.LocalDateTime;
 import java.util.Map;
 
 /**
- * Tres formas de entrar:
+ * Las formas de entrar:
  * <ul>
  *   <li>{@code /login}: el restaurante con su código + PIN (backoffice).</li>
  *   <li>{@code /dispositivo}: registra un TPV o pantalla con las mismas credenciales, una sola vez.</li>
  *   <li>{@code /empleado}: un empleado con su PIN, desde un dispositivo registrado.</li>
+ *   <li>{@code /soporte}: el operador del SaaS en el backoffice de un restaurante, con un código de un solo uso.</li>
  * </ul>
  */
 @RestController
@@ -31,13 +33,16 @@ public class AuthController {
     private final PasswordEncoder passwordEncoder;
     private final RestauranteRepository restauranteRepository;
     private final AccesoService accesoService;
+    private final SoporteService soporteService;
 
     public AuthController(JwtService jwtService, PasswordEncoder passwordEncoder,
-                          RestauranteRepository restauranteRepository, AccesoService accesoService) {
+                          RestauranteRepository restauranteRepository, AccesoService accesoService,
+                          SoporteService soporteService) {
         this.jwtService = jwtService;
         this.passwordEncoder = passwordEncoder;
         this.restauranteRepository = restauranteRepository;
         this.accesoService = accesoService;
+        this.soporteService = soporteService;
     }
 
     @PostMapping("/login")
@@ -55,6 +60,12 @@ public class AuthController {
     @ResponseStatus(HttpStatus.CREATED)
     public DispositivoRegistradoDto registrarDispositivo(@Valid @RequestBody RegistrarDispositivoRequest request) {
         return accesoService.registrarDispositivo(request);
+    }
+
+    /** El código lo da POST /api/plataforma/restaurantes/{id}/acceso y vale 60 segundos. */
+    @PostMapping("/soporte")
+    public LoginResponse entrarSoporte(@Valid @RequestBody CodigoSoporteDto request) {
+        return soporteService.canjear(request.codigo());
     }
 
     /** Solo con token de dispositivo (SecurityConfig). */

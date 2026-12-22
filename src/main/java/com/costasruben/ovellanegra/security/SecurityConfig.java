@@ -46,7 +46,7 @@ public class SecurityConfig {
                         // La página de error interna: si exigiera rol, un 403 acabaría
                         // como 401 al reenviarse aquí (en ese reenvío ya no hay JWT).
                         .requestMatchers("/error").permitAll()
-                        .requestMatchers("/api/auth/login", "/api/auth/dispositivo").permitAll()
+                        .requestMatchers("/api/auth/login", "/api/auth/dispositivo", "/api/auth/soporte").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/ws/**").permitAll()
                         // Fotos de platos/ingredientes servidas como recurso estático
@@ -69,7 +69,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/opciones", "/api/menus").hasAnyRole("ADMIN", "EMPLEADO")
                         .requestMatchers("/api/opciones/**", "/api/menus/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/caja/cierre", "/api/caja/movimientos").hasAnyRole("ADMIN", "ENCARGADO")
-                        .requestMatchers(HttpMethod.PATCH, "/api/config/caja", "/api/config/marca", "/api/config/pedidos").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PATCH, "/api/config/caja", "/api/config/marca", "/api/config/pedidos", "/api/config/pin").hasRole("ADMIN")
+                        .requestMatchers("/api/config/accesos").hasRole("ADMIN")
                         // El canje por una completa lo hace quien cobra: el cliente la pide con la cuenta en la mano.
                         .requestMatchers(HttpMethod.POST, "/api/cobro/tickets/*/completa").hasAnyRole("ADMIN", "EMPLEADO")
                         // Descuentos, facturas emitidas, devoluciones y anulaciones: solo quien responde de la caja.

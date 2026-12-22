@@ -49,6 +49,10 @@ class PlataformaIntegracionTest {
     @Autowired private EmpleadoRepository empleadoRepository;
     @Autowired private DispositivoRepository dispositivoRepository;
     @Autowired private ZonaRepository zonaRepository;
+    @Autowired private MesaRepository mesaRepository;
+    @Autowired private PlatoRepository platoRepository;
+    @Autowired private ContactoRestauranteRepository contactoRepository;
+    @Autowired private AccesoSoporteRepository accesoRepository;
 
     private Restaurante r;
     private String plataforma, admin, empleado;
@@ -89,17 +93,25 @@ class PlataformaIntegracionTest {
 
     @AfterEach
     void limpiar() {
-        TenantContext.set(r.getId());
+        borrar(r.getId());
+    }
+
+    private void borrar(Long id) {
+        TenantContext.set(id);
         try {
             tx.executeWithoutResult(st -> {
                 empleadoRepository.deleteAll();
                 dispositivoRepository.deleteAll();
+                contactoRepository.deleteAll();
+                accesoRepository.deleteAll();
+                platoRepository.deleteAll();
+                mesaRepository.deleteAll();
                 zonaRepository.deleteAll();
             });
         } finally {
             TenantContext.clear();
         }
-        restauranteRepository.deleteById(r.getId());
+        restauranteRepository.deleteById(id);
     }
 
     @Test
@@ -180,5 +192,97 @@ class PlataformaIntegracionTest {
         mockMvc.perform(json(get("/api/config/modules"), admin, null))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.inventario").value(false));
+    }
+
+    private String ruta(String resto) { return "/api/plataforma/restaurantes/" + r.getId() + resto; }
+
+    private void entraCon(String pin, int estado) throws Exception {
+        mockMvc.perform(json(post("/api/auth/login"), null, "{\"codigo\":\"" + r.getCodigo() + "\",\"pin\":\"" + pin + "\"}"))
+                .andExpect(status().is(estado));
+    }
+
+    @Test
+    void elPinSePuedeElegir_yElDuenoCambiaElSuyoConElActual() throws Exception {
+        mockMvc.perform(json(post(ruta("/pin")), plataforma, "{\"pin\":\"12\"}")).andExpect(status().isBadRequest());
+        mockMvc.perform(json(post(ruta("/pin")), plataforma, "{\"pin\":\"2468\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.pin").value("2468"));
+        entraCon("9999", 401);
+        entraCon("2468", 200);
+
+        mockMvc.perform(json(patch("/api/config/pin"), empleado, "{\"actual\":\"2468\",\"nuevo\":\"1357\"}")).andExpect(status().isForbidden());
+        mockMvc.perform(json(patch("/api/config/pin"), admin, "{\"actual\":\"0000\",\"nuevo\":\"1357\"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("El PIN actual no es correcto."));
+        mockMvc.perform(json(patch("/api/config/pin"), admin, "{\"actual\":\"2468\",\"nuevo\":\"135\"}")).andExpect(status().isBadRequest());
+        entraCon("2468", 200);
+        mockMvc.perform(json(patch("/api/config/pin"), admin, "{\"actual\":\"2468\",\"nuevo\":\"1357\"}")).andExpect(status().isNoContent());
+        entraCon("2468", 401);
+        entraCon("1357", 200);
+    }
+
+    @Test
+    void contactos_sonDeCadaRestauranteYSoloDeLaPlataforma() throws Exception {
+        String id = leer(mockMvc.perform(json(post(ruta("/contactos")), plataforma,
+                        "{\"nombre\":\" Marta \",\"cargo\":\"Gerente\",\"correo\":\"marta@example.com\",\"telefono\":\"\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.nombre").value("Marta")).andReturn(), "$.id");
+        mockMvc.perform(json(get(ruta("")), plataforma, null)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.contactos.length()").value(1)).andExpect(jsonPath("$.contactos[0].telefono").isEmpty());
+        mockMvc.perform(json(put(ruta("/contactos/" + id)), plataforma, "{\"nombre\":\"Marta\",\"notas\":\"Llamar por la tarde\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cargo").isEmpty()).andExpect(jsonPath("$.notas").value("Llamar por la tarde"));
+
+        mockMvc.perform(json(post(ruta("/contactos")), plataforma, "{\"nombre\":\"\"}")).andExpect(status().isBadRequest());
+        mockMvc.perform(json(post(ruta("/contactos")), plataforma, "{\"nombre\":\"X\",\"correo\":\"no-es-un-correo\"}")).andExpect(status().isBadRequest());
+        mockMvc.perform(json(post(ruta("/contactos")), admin, "{\"nombre\":\"X\"}")).andExpect(status().isForbidden());
+
+        // Desde la ficha de otro restaurante, ese contacto no existe.
+        Restaurante otro = restauranteRepository.save(new Restaurante("Otro", "otro-" + r.getSlug(), "O" + r.getCodigo(), "x", false));
+        try {
+            mockMvc.perform(json(delete("/api/plataforma/restaurantes/" + otro.getId() + "/contactos/" + id), plataforma, null)).andExpect(status().isNotFound());
+            mockMvc.perform(json(put("/api/plataforma/restaurantes/" + otro.getId() + "/contactos/" + id), plataforma, "{\"nombre\":\"Y\"}")).andExpect(status().isNotFound());
+        } finally {
+            borrar(otro.getId());
+        }
+        mockMvc.perform(json(delete(ruta("/contactos/" + id)), plataforma, null)).andExpect(status().isNoContent());
+        mockMvc.perform(json(get(ruta("")), plataforma, null)).andExpect(jsonPath("$.contactos.length()").value(0));
+    }
+
+    @Test
+    void soporte_entraConUnCodigoDeUnSoloUso_yElDuenoLoVe() throws Exception {
+        mockMvc.perform(json(post(ruta("/acceso")), admin, null)).andExpect(status().isForbidden());
+        mockMvc.perform(json(get("/api/config/accesos"), admin, null)).andExpect(jsonPath("$.length()").value(0));
+
+        String canje = "{\"codigo\":\"" + leer(mockMvc.perform(json(post(ruta("/acceso")), plataforma, null)).andExpect(status().isOk()).andReturn(), "$.codigo") + "\"}";
+        String soporte = leer(mockMvc.perform(json(post("/api/auth/soporte"), null, canje))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.slug").value(r.getSlug())).andReturn(), "$.token");
+        mockMvc.perform(json(post("/api/auth/soporte"), null, canje)).andExpect(status().isUnauthorized());
+
+        mockMvc.perform(json(get("/api/config/accesos"), soporte, null)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].usuario").value("operador-test"));
+        mockMvc.perform(json(get("/api/config/accesos"), empleado, null)).andExpect(status().isForbidden());
+        mockMvc.perform(json(get("/api/plataforma/restaurantes"), soporte, null)).andExpect(status().isForbidden());
+        java.time.Duration vida = java.time.Duration.between(java.time.Instant.now(), jwtService.validar(soporte).getExpiration().toInstant());
+        org.assertj.core.api.Assertions.assertThat(vida).isBetween(java.time.Duration.ofMinutes(58), java.time.Duration.ofMinutes(60));
+    }
+
+    @Test
+    void demo_naceConCartaYMesas_ySinPoderFacturarEnVerifactu() throws Exception {
+        String s = r.getSlug() + "-demo";
+        String alta = "{\"nombre\":\"Demo\",\"slug\":\"" + s + "\",\"codigo\":\"D" + r.getCodigo() + "\",\"pin\":\"1234\",\"inventarioHabilitado\":false,\"demo\":true";
+        mockMvc.perform(json(post("/api/plataforma/restaurantes"), plataforma, alta + ",\"nif\":\"B12345674\"}")).andExpect(status().isBadRequest());
+        MvcResult res = mockMvc.perform(json(post("/api/plataforma/restaurantes"), plataforma, alta + "}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.demo").value(true)).andReturn();
+        Long id = Long.valueOf(leer(res, "$.id"));
+        try {
+            String dueno = jwtService.generarToken("D" + r.getCodigo(), id);
+            mockMvc.perform(json(get("/api/zonas"), dueno, null)).andExpect(jsonPath("$.length()").value(2))
+                    .andExpect(jsonPath("$[0].mesas.length()").value(8)).andExpect(jsonPath("$[1].mesas.length()").value(4));
+            mockMvc.perform(json(get("/api/carta/admin/todas"), dueno, null)).andExpect(jsonPath("$.length()").value(16));
+            mockMvc.perform(json(get("/api/config/fiscal"), dueno, null)).andExpect(jsonPath("$.demo").value(true)).andExpect(jsonPath("$.nif").isEmpty());
+            mockMvc.perform(json(patch("/api/plataforma/restaurantes/" + id + "/fiscal"), plataforma,
+                    "{\"nif\":\"B12345674\",\"razonSocial\":\"Demo SL\",\"domicilio\":\"Rúa 1\"}")).andExpect(status().isBadRequest());
+        } finally {
+            borrar(id);
+        }
+        // El de siempre no lleva nada de ejemplo.
+        mockMvc.perform(json(get("/api/carta/admin/todas"), admin, null)).andExpect(jsonPath("$.length()").value(0));
     }
 }

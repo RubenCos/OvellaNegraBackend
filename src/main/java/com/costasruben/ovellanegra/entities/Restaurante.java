@@ -69,6 +69,10 @@ public class Restaurante {
     @Column(nullable = false, columnDefinition = "boolean default false")
     private boolean pedidosMesa;
 
+    /** De demostración: con datos de ejemplo y sin NIF, así que nunca registra facturas en Verifactu. */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean demo;
+
     protected Restaurante() {}
 
     public Restaurante(String nombre, String slug, String codigo, String pinHash, boolean inventarioHabilitado) {
@@ -78,6 +82,12 @@ public class Restaurante {
         this.pinHash = pinHash;
         this.inventarioHabilitado = inventarioHabilitado;
         this.fechaAlta = LocalDateTime.now();
+    }
+
+    /** Se decide en el alta y no se cambia: pasar a real es dar de alta otro, sin las ventas de prueba. */
+    public void marcarDemo() {
+        this.demo = true;
+        this.pedidosMesa = true; // para enseñar también el pedido desde el móvil
     }
 
     /** Deja al restaurante sin servicio: ni login, ni tokens ya emitidos, ni carta pública. */
@@ -126,5 +136,6 @@ public class Restaurante {
     public String getRazonSocial() { return razonSocial; }
     public String getDomicilio() { return domicilio; }
     public String getLogoUrl() { return logoUrl; }
+    public boolean isDemo() { return demo; }
     public String getColor() { return color; }
 }

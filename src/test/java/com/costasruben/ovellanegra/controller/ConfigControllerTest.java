@@ -36,6 +36,8 @@ class ConfigControllerTest {
     @MockitoBean private CajaService cajaService;
     @MockitoBean private com.costasruben.ovellanegra.service.PedidoMesaService pedidoMesaService;
     @MockitoBean private com.costasruben.ovellanegra.service.MarcaService marcaService;
+    @MockitoBean private com.costasruben.ovellanegra.service.AccesoService accesoService;
+    @MockitoBean private com.costasruben.ovellanegra.service.SoporteService soporteService;
 
     @BeforeEach
     void fijarRestaurante() { TenantContext.set(1L); }

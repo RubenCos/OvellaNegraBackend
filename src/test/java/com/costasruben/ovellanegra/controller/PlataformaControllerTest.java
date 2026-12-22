@@ -31,13 +31,14 @@ class PlataformaControllerTest {
     @Autowired private MockMvc mockMvc;
     @MockitoBean private PlataformaService plataformaService;
     @MockitoBean private com.costasruben.ovellanegra.verifactu.VerifactuService verifactuService;
+    @MockitoBean private com.costasruben.ovellanegra.service.SoporteService soporteService;
 
     private static final String ALTA =
             "{\"nombre\":\"Casa Pepe\",\"slug\":\"casa-pepe\",\"codigo\":\"pepe\",\"pin\":\"1234\",\"inventarioHabilitado\":true}";
 
     private static RestauranteDto casaPepe(boolean activo) {
         return new RestauranteDto(1L, "Casa Pepe", "casa-pepe", "PEPE", true, activo, LocalDateTime.now(),
-                activo ? null : LocalDateTime.now(), activo ? null : "Impago", 2, 5, null, "B12345674", "Casa Pepe SL", "Rúa Nova 1");
+                activo ? null : LocalDateTime.now(), activo ? null : "Impago", 2, 5, null, "B12345674", "Casa Pepe SL", "Rúa Nova 1", false);
     }
 
     @Test
@@ -94,7 +95,7 @@ class PlataformaControllerTest {
     @Test
     void listar_yDetalle() throws Exception {
         when(plataformaService.listar()).thenReturn(List.of(casaPepe(true)));
-        when(plataformaService.detalle(1L)).thenReturn(new RestauranteDetalleDto(casaPepe(true), List.of()));
+        when(plataformaService.detalle(1L)).thenReturn(new RestauranteDetalleDto(casaPepe(true), List.of(), List.of()));
         mockMvc.perform(get("/api/plataforma/restaurantes"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].dispositivosActivos").value(2))
@@ -135,7 +136,7 @@ class PlataformaControllerTest {
 
     @Test
     void pin_modulosYDispositivo() throws Exception {
-        when(plataformaService.restablecerPin(1L)).thenReturn(new PinGeneradoDto("482913"));
+        when(plataformaService.restablecerPin(1L, null)).thenReturn(new PinGeneradoDto("482913"));
         when(plataformaService.cambiarModulos(eq(1L), any())).thenReturn(new ModulosConfigDto(false));
         when(plataformaService.activarDispositivo(1L, 4L, false)).thenReturn(
                 new DispositivoDto(4L, "Barra", com.costasruben.ovellanegra.enums.TipoDispositivo.TPV, "TPV1", false, LocalDateTime.now()));

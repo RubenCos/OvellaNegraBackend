@@ -1,5 +1,7 @@
 package com.costasruben.ovellanegra.service;
 
+import com.costasruben.ovellanegra.entities.ContactoRestaurante;
+import com.costasruben.ovellanegra.repository.ContactoRestauranteRepository;
 import com.costasruben.ovellanegra.verifactu.Nif;
 import com.costasruben.ovellanegra.dto.*;
 import com.costasruben.ovellanegra.entities.Restaurante;
@@ -40,6 +42,8 @@ public class PlataformaService {
     private final AccesoService accesoService;
     private final TenantRunner tenantRunner;
     private final EstadoAccesoCache estadoAcceso;
+    private final ContactoRestauranteRepository contactos;
+    private final DemoService demoService;
     private final String usuario;
     private final String passwordHash;
     private final SecureRandom random = new SecureRandom();
@@ -51,6 +55,7 @@ public class PlataformaService {
     public PlataformaService(RestauranteRepository restauranteRepository, PasswordEncoder passwordEncoder,
                              JwtService jwtService, ZonaService zonaService, AccesoService accesoService,
                              TenantRunner tenantRunner, EstadoAccesoCache estadoAcceso,
+                             ContactoRestauranteRepository contactos, DemoService demoService,
                              @Value("${plataforma.usuario:}") String usuario,
                              @Value("${plataforma.password-hash:}") String passwordHash) {
         this.restauranteRepository = restauranteRepository;
@@ -60,6 +65,8 @@ public class PlataformaService {
         this.accesoService = accesoService;
         this.tenantRunner = tenantRunner;
         this.estadoAcceso = estadoAcceso;
+        this.contactos = contactos;
+        this.demoService = demoService;
         this.usuario = usuario;
         this.passwordHash = passwordHash;
     }
@@ -91,14 +98,18 @@ public class PlataformaService {
             throw new RestauranteException("Ya existe un restaurante con el slug '" + req.slug() + "'.");
         if (restauranteRepository.existsByCodigoIgnoreCase(req.codigo()))
             throw new RestauranteException("Ya existe un restaurante con el código '" + req.codigo() + "'.");
+        boolean demo = Boolean.TRUE.equals(req.demo());
+        if (demo && req.nif() != null && !req.nif().isBlank()) throw demoSinNif();
         Restaurante nuevo = new Restaurante(req.nombre(), req.slug(),
                 req.codigo().toUpperCase(), passwordEncoder.encode(req.pin()), req.inventarioHabilitado());
         if (req.nif() != null && !req.nif().isBlank())
             nuevo.cambiarDatosFiscales(nifValido(req.nif()),
                     req.razonSocial() == null || req.razonSocial().isBlank() ? req.nombre() : req.razonSocial().trim(),
                     req.domicilio() == null || req.domicilio().isBlank() ? null : req.domicilio().trim());
+        if (demo) nuevo.marcarDemo();
         Restaurante creado = restauranteRepository.save(nuevo);
-        zonaService.crearZonaPorDefecto(creado.getId());
+        if (demo) tenantRunner.enTenant(creado.getId(), () -> { demoService.cargar(); return null; });
+        else zonaService.crearZonaPorDefecto(creado.getId());
         return RestauranteDto.of(creado);
     }
 
@@ -117,7 +128,36 @@ public class PlataformaService {
     public RestauranteDetalleDto detalle(Long id) {
         RestauranteDto resumen = listar().stream().filter(r -> r.id().equals(id)).findFirst()
                 .orElseThrow(() -> noExiste(id));
-        return new RestauranteDetalleDto(resumen, tenantRunner.enTenant(id, accesoService::listarDispositivos));
+        return tenantRunner.enTenant(id, () -> new RestauranteDetalleDto(resumen, accesoService.listarDispositivos(),
+                contactos.findAllByOrderByNombreAsc().stream().map(ContactoDto::of).toList()));
+    }
+
+    public ContactoDto crearContacto(Long id, ContactoDto dto) {
+        restaurante(id);
+        return tenantRunner.enTenant(id, () -> guardar(new ContactoRestaurante(), dto));
+    }
+
+    public ContactoDto modificarContacto(Long id, Long contactoId, ContactoDto dto) {
+        return tenantRunner.enTenant(id, () -> guardar(contacto(contactoId), dto));
+    }
+
+    public void borrarContacto(Long id, Long contactoId) {
+        tenantRunner.enTenant(id, () -> { contactos.delete(contacto(contactoId)); return null; });
+    }
+
+    /** Con el tenant puesto: el contacto de otro restaurante no aparece. */
+    private ContactoRestaurante contacto(Long contactoId) {
+        return contactos.findById(contactoId)
+                .orElseThrow(() -> new EntityNotFoundException("Contacto no encontrado: " + contactoId));
+    }
+
+    private ContactoDto guardar(ContactoRestaurante c, ContactoDto dto) {
+        c.cambiar(dto.nombre().trim(), limpio(dto.cargo()), limpio(dto.telefono()), limpio(dto.correo()), limpio(dto.notas()));
+        return ContactoDto.of(contactos.save(c));
+    }
+
+    private static String limpio(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
     }
 
     @Transactional
@@ -136,11 +176,11 @@ public class PlataformaService {
         return RestauranteDto.of(r);
     }
 
-    /** PIN nuevo de 6 cifras al azar. Se devuelve una sola vez: en BD solo queda el bcrypt. */
+    /** El PIN elegido o, sin él, uno de 6 cifras al azar. Se devuelve una sola vez: en BD solo queda el bcrypt. */
     @Transactional
-    public PinGeneradoDto restablecerPin(Long id) {
+    public PinGeneradoDto restablecerPin(Long id, String elegido) {
         Restaurante r = restaurante(id);
-        String pin = String.format("%06d", random.nextInt(1_000_000));
+        String pin = elegido != null ? elegido : String.format("%06d", random.nextInt(1_000_000));
         r.cambiarPin(passwordEncoder.encode(pin));
         return new PinGeneradoDto(pin);
     }
@@ -155,8 +195,13 @@ public class PlataformaService {
     @Transactional
     public RestauranteDto cambiarDatosFiscales(Long id, DatosFiscalesRequest req) {
         Restaurante r = restaurante(id);
+        if (r.isDemo()) throw demoSinNif();
         r.cambiarDatosFiscales(nifValido(req.nif()), req.razonSocial().trim(), req.domicilio().trim());
         return RestauranteDto.of(r);
+    }
+
+    private static RestauranteException demoSinNif() {
+        return new RestauranteException("Una demo no lleva datos fiscales. Para facturar, da de alta un restaurante real.");
     }
 
     private static String nifValido(String nif) {

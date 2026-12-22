@@ -1,5 +1,8 @@
 package com.costasruben.ovellanegra.controller;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.costasruben.ovellanegra.security.Sesion;
+import com.costasruben.ovellanegra.service.SoporteService;
 import com.costasruben.ovellanegra.dto.*;
 import com.costasruben.ovellanegra.verifactu.VerifactuService;
 import com.costasruben.ovellanegra.service.PlataformaService;
@@ -16,10 +19,13 @@ public class PlataformaController {
 
     private final PlataformaService plataformaService;
     private final VerifactuService verifactuService;
+    private final SoporteService soporteService;
 
-    public PlataformaController(PlataformaService plataformaService, VerifactuService verifactuService) {
+    public PlataformaController(PlataformaService plataformaService, VerifactuService verifactuService,
+                                SoporteService soporteService) {
         this.plataformaService = plataformaService;
         this.verifactuService = verifactuService;
+        this.soporteService = soporteService;
     }
 
     @PostMapping("/login")
@@ -53,9 +59,33 @@ public class PlataformaController {
         return plataformaService.reactivar(id);
     }
 
+    /** Sin cuerpo genera uno al azar; con él pone el que se escriba. */
     @PostMapping("/restaurantes/{id}/pin")
-    public PinGeneradoDto restablecerPin(@PathVariable Long id) {
-        return plataformaService.restablecerPin(id);
+    public PinGeneradoDto restablecerPin(@PathVariable Long id, @Valid @RequestBody(required = false) PinRestauranteRequest req) {
+        return plataformaService.restablecerPin(id, req == null ? null : req.pin());
+    }
+
+    /** Un código para entrar en su backoffice (POST /api/auth/soporte). */
+    @PostMapping("/restaurantes/{id}/acceso")
+    public CodigoSoporteDto acceso(@PathVariable Long id, @AuthenticationPrincipal Sesion operador) {
+        return soporteService.crearCodigo(id, operador.subject());
+    }
+
+    @PostMapping("/restaurantes/{id}/contactos")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ContactoDto crearContacto(@PathVariable Long id, @Valid @RequestBody ContactoDto req) {
+        return plataformaService.crearContacto(id, req);
+    }
+
+    @PutMapping("/restaurantes/{id}/contactos/{contactoId}")
+    public ContactoDto modificarContacto(@PathVariable Long id, @PathVariable Long contactoId, @Valid @RequestBody ContactoDto req) {
+        return plataformaService.modificarContacto(id, contactoId, req);
+    }
+
+    @DeleteMapping("/restaurantes/{id}/contactos/{contactoId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void borrarContacto(@PathVariable Long id, @PathVariable Long contactoId) {
+        plataformaService.borrarContacto(id, contactoId);
     }
 
     @PatchMapping("/restaurantes/{id}/modulos")
