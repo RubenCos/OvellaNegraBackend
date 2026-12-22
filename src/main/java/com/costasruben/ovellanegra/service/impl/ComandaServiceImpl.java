@@ -1,6 +1,9 @@
 package com.costasruben.ovellanegra.service.impl;
 
 import com.costasruben.ovellanegra.dto.AnularLineaRequest;
+import com.costasruben.ovellanegra.dto.AvanceLinea;
+import com.costasruben.ovellanegra.dto.AvancesRequest;
+import com.costasruben.ovellanegra.enums.AccionLinea;
 import com.costasruben.ovellanegra.dto.CambiarEstadoLineasRequest;
 import com.costasruben.ovellanegra.enums.CategoriaPlato;
 import com.costasruben.ovellanegra.enums.Curso;
@@ -26,6 +29,7 @@ import com.costasruben.ovellanegra.service.OpcionesService;
 import com.costasruben.ovellanegra.service.TiempoRealPublisher;
 import com.costasruben.ovellanegra.tenant.ModuloInventarioGuard;
 import jakarta.persistence.EntityNotFoundException;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -103,6 +107,10 @@ public class ComandaServiceImpl implements ComandaService {
         // En la barra se pide y se paga de una vez: nadie va a marchar los segundos.
         if (!Boolean.TRUE.equals(request.getMarcharTodo()) && !sinConexion && !mesa.esBarra())
             retenerCursosPosteriores(activas.stream().flatMap(c -> c.getLineas().stream()).toList(), nuevas);
+        // Sin conexión ya lo decidió el TPV: lo que seguía esperando allí sigue esperando aquí.
+        else if (sinConexion && request.getCursosEnEspera() != null)
+            nuevas.stream().filter(l -> l.getCurso() != null && request.getCursosEnEspera().contains(l.getCurso()))
+                    .forEach(l -> l.setRetenida(true));
         comanda.getLineas().addAll(nuevas);
 
         if (!esNueva) {
@@ -175,11 +183,11 @@ public class ComandaServiceImpl implements ComandaService {
             return List.of(construirLinea(comanda, plato, lr, envio));
         // Un menú por línea, aunque sean iguales: así se anula o se invita entero, con sus platos.
         List<LineaComanda> lineas = new ArrayList<>();
-        for (int i = 0; i < lr.getCantidad(); i++) lineas.addAll(construirMenu(comanda, plato, lr, envio));
+        for (int i = 0; i < lr.getCantidad(); i++) lineas.addAll(construirMenu(comanda, plato, lr, lr.getClave() == null ? null : lr.getClave() + "#" + (i + 1), envio));
         return lineas;
     }
 
-    private List<LineaComanda> construirMenu(Comanda comanda, Plato menu, CrearComandaRequest.LineaRequest lr, Envio envio) {
+    private List<LineaComanda> construirMenu(Comanda comanda, Plato menu, CrearComandaRequest.LineaRequest lr, String clave, Envio envio) {
         if (lr.getMenu() == null || lr.getMenu().isEmpty())
             throw new RestauranteException("Elige los platos de «" + menu.getNombre() + "».");
         Map<ParteMenu, Map<Long, MenuPlato>> elegibles = menus.eleccionesDe(menu.getId());
@@ -193,6 +201,7 @@ public class ComandaServiceImpl implements ComandaService {
             MenuPlato elegido = elegibles.getOrDefault(e.getParte(), Map.of()).get(e.getPlatoId());
             if (elegido == null) throw new RestauranteException("Ese plato no está en «" + menu.getNombre() + "».");
             CrearComandaRequest.LineaRequest suya = new CrearComandaRequest.LineaRequest();
+            suya.setClave(clave == null ? null : clave + "." + e.getParte());
             suya.setPlatoId(e.getPlatoId());
             suya.setCantidad(1);
             suya.setCurso(e.getParte().curso());
@@ -206,6 +215,7 @@ public class ComandaServiceImpl implements ComandaService {
             platos.add(linea);
         }
         CrearComandaRequest.LineaRequest cobro = new CrearComandaRequest.LineaRequest();
+        cobro.setClave(clave);
         cobro.setPlatoId(menu.getId());
         cobro.setCantidad(1);
         cobro.setObservaciones(lr.getObservaciones());
@@ -278,7 +288,7 @@ public class ComandaServiceImpl implements ComandaService {
                 : lr.getCurso() != null ? lr.getCurso() : Curso.de(plato.getCategoria()).orElse(Curso.PRIMERO);
 
         return LineaComanda.builder()
-                .comanda(comanda).plato(plato).cantidad(cantidadFinal).tamano(tamano)
+                .comanda(comanda).clave(lr.getClave()).plato(plato).cantidad(cantidadFinal).tamano(tamano)
                 .precioUnitario(precioUnitario).observaciones(lr.getObservaciones())
                 .opciones(new ArrayList<>(elegidas)).alergias(lr.getAlergias() == null ? new HashSet<>() : new HashSet<>(lr.getAlergias()))
                 .estado(EstadoLinea.PENDIENTE).fechaHora(envio.fechaHora()).curso(curso).build();
@@ -340,6 +350,63 @@ public class ComandaServiceImpl implements ComandaService {
         return guardarYPublicar(comanda);
     }
 
+    // Leyendo siempre lo último: varios equipos suben a la vez lo de la misma mesa y hay que ver lo del que entró antes.
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public List<ComandaDto> avanzar(AvancesRequest request) {
+        request.cambios().stream().flatMap(c -> lineaComandaRepository.mesaDe(c.clave(), c.lineaId()).stream())
+                .collect(Collectors.toCollection(TreeSet::new)).forEach(mesaRepository::bloquear);
+        LocalDateTime ahora = LocalDateTime.now();
+        LocalDateTime hora = request.hora() == null || request.hora().isAfter(ahora) ? ahora : request.hora();
+        Map<Long, ComandaDto> tocadas = new LinkedHashMap<>();
+        for (AvanceLinea cambio : request.cambios()) {
+            LineaComanda linea = lineaDe(cambio).orElse(null);
+            if (linea == null) continue;
+            Comanda comanda = linea.getComanda();
+            if (Boolean.TRUE.equals(comanda.getPagada()) && !Boolean.TRUE.equals(comanda.getPorRecoger())) continue;
+            if (cambio.accion() == AccionLinea.ANULAR) {
+                int cantidad = Math.min(linea.getCantidad(), cambio.cantidad() == null ? linea.getCantidad() : cambio.cantidad());
+                anularLinea(comanda.getId(), linea.getId(), new AnularLineaRequest(cantidad, cambio.motivo()))
+                        .ifPresentOrElse(dto -> tocadas.put(comanda.getId(), dto), () -> tocadas.remove(comanda.getId()));
+            } else if (aplicar(linea, cambio.accion(), hora)) {
+                tocadas.put(comanda.getId(), null); // se guarda y se avisa una vez, al final
+            }
+        }
+        tocadas.replaceAll((id, dto) -> dto != null ? dto : guardarYPublicar(buscar(id)));
+        return List.copyOf(tocadas.values());
+    }
+
+    private Optional<LineaComanda> lineaDe(AvanceLinea cambio) {
+        Optional<LineaComanda> porClave = cambio.clave() == null ? Optional.empty()
+                : lineaComandaRepository.findByClave(cambio.clave()).stream().findFirst();
+        return porClave.isPresent() || cambio.lineaId() == null ? porClave : lineaComandaRepository.findById(cambio.lineaId());
+    }
+
+    /** Si cambia algo. Lo que cocina empieza o termina es que ya había marchado, aunque ese aviso no haya llegado. */
+    private static boolean aplicar(LineaComanda l, AccionLinea accion, LocalDateTime hora) {
+        boolean entregada = Boolean.TRUE.equals(l.getEntregada());
+        boolean cambia = switch (accion) {
+            case MARCHAR -> Boolean.TRUE.equals(l.getRetenida());
+            case EMPEZAR -> l.getEstado() == EstadoLinea.PENDIENTE;
+            case LISTA -> l.getEstado() != EstadoLinea.LISTA;
+            case RECUPERAR -> l.getEstado() == EstadoLinea.LISTA && !entregada;
+            case SERVIR -> l.getEstado() == EstadoLinea.LISTA && !entregada;
+            case ANULAR -> false;
+        };
+        if (!cambia) return false;
+        if (Boolean.TRUE.equals(l.getRetenida())) {
+            l.setRetenida(false);
+            l.setHoraMarcha(hora);
+        }
+        switch (accion) {
+            case EMPEZAR, RECUPERAR -> l.setEstado(EstadoLinea.EN_PREPARACION);
+            case LISTA -> l.setEstado(EstadoLinea.LISTA);
+            case SERVIR -> l.setEntregada(true);
+            default -> { }
+        }
+        return true;
+    }
+
     private Comanda buscar(Long comandaId) {
         return comandaRepository.findByIdWithLineas(comandaId)
                 .orElseThrow(() -> new EntityNotFoundException("Comanda no encontrada: " + comandaId));
@@ -348,6 +415,10 @@ public class ComandaServiceImpl implements ComandaService {
     /** Recalcula el estado, descuenta el inventario de lo recién despachado y avisa una sola vez. */
     private ComandaDto guardarYPublicar(Comanda comanda) {
         comanda.setEstado(derivarEstado(comanda));
+        if (comanda.getLineas().stream().allMatch(l -> Boolean.TRUE.equals(l.getEntregada()))) {
+            comanda.setEstado(EstadoComanda.ENTREGADO);
+            comanda.setPorRecoger(false);
+        }
         descontarStock(comanda.getLineas().stream().filter(l -> l.getEstado() == EstadoLinea.LISTA).toList());
         ComandaDto dto = toDto(comandaRepository.save(comanda));
         tiempoReal.comanda(dto);
@@ -587,6 +658,7 @@ public class ComandaServiceImpl implements ComandaService {
     private LineaComandaDto lineaToDto(LineaComanda l) {
         LineaComandaDto dto = new LineaComandaDto();
         dto.setId(l.getId());
+        dto.setClave(l.getClave());
         dto.setPlatoId(l.getPlato().getId());
         dto.setPlatoNombre(l.getPlato().getNombre());
         dto.setCantidad(l.getCantidad());

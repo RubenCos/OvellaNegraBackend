@@ -1,6 +1,7 @@
 package com.costasruben.ovellanegra.service;
 
 import com.costasruben.ovellanegra.dto.AnularLineaRequest;
+import com.costasruben.ovellanegra.dto.AvancesRequest;
 import com.costasruben.ovellanegra.dto.CambiarEstadoLineasRequest;
 import com.costasruben.ovellanegra.enums.Curso;
 import java.util.Optional;
@@ -72,6 +73,13 @@ public interface ComandaService {
 
     /** Saca a cocina lo retenido de ese curso y de los anteriores. */
     ComandaDto marchar(Long comandaId, Curso curso);
+
+    /**
+     * Aplica lo que un equipo hizo sin conexión. Ya ha pasado, así que lo que no se pueda aplicar (la línea se anuló,
+     * la mesa se cobró, ya estaba así) se salta en vez de fallar. Solo se rechaza anular lo que no se debía.
+     * Devuelve cómo han quedado las comandas tocadas.
+     */
+    List<ComandaDto> avanzar(AvancesRequest request);
 
     /** Avisa a cocina y a la mesa de cómo ha quedado la comanda tras un cambio hecho desde fuera (un descuento). */
     void publicar(Long comandaId);

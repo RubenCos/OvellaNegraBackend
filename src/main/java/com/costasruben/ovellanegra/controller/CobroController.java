@@ -68,6 +68,12 @@ public class CobroController {
         return facturaCompletaService.buscarCliente(nif);
     }
 
+    /** GET /api/cobro/abiertos — lo ya pagado de las mesas a medio cobrar: cada TPV lo guarda por si se queda sin conexión. */
+    @GetMapping("/abiertos")
+    public List<CobroAbiertoDto> abiertos() {
+        return cobroService.abiertos();
+    }
+
     /** POST /api/cobro/ticket/{mesaNumero} — genera ticket por número de mesa */
     @PostMapping("/ticket/{mesaNumero}")
     public TicketDto generarTicket(@PathVariable Integer mesaNumero) {

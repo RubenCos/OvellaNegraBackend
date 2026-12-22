@@ -15,6 +15,7 @@ import java.util.Set;
 @Data
 public class LineaComandaDto {
     private Long id;
+    private String clave;              // la que le puso el TPV al apuntarla; null si no se la puso
     private Long platoId;
     private String platoNombre;
     private Integer cantidad;

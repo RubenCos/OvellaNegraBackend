@@ -41,8 +41,18 @@ public class CrearComandaRequest {
     /** Hora en que se tomó en el dispositivo (solo se usa con creadaSinConexion). */
     private LocalDateTime fechaHoraCliente;
 
+    /**
+     * Los cursos que seguían en espera en el TPV cuando se tomó (solo con creadaSinConexion): lo demás ya ha salido
+     * a cocina y no hay nada que decidir aquí.
+     */
+    private Set<Curso> cursosEnEspera;
+
     @Data
     public static class LineaRequest {
+        /** La pone el TPV, única: con ella se sigue la línea aunque aún no haya llegado al servidor. */
+        @Size(max = 40)
+        private String clave;
+
         @NotNull
         private Long platoId;
 

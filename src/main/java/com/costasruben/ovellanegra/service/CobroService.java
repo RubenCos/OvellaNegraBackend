@@ -1,9 +1,12 @@
 package com.costasruben.ovellanegra.service;
 
+import com.costasruben.ovellanegra.dto.CobroAbiertoDto;
 import com.costasruben.ovellanegra.dto.PagarTicketRequest;
 import com.costasruben.ovellanegra.dto.ReciboDto;
 import com.costasruben.ovellanegra.dto.DescuentoRequest;
 import com.costasruben.ovellanegra.dto.TicketDto;
+
+import java.util.List;
 
 public interface CobroService {
 
@@ -12,6 +15,9 @@ public interface CobroService {
 
     /** Genera (o recupera) el ticket pendiente por número visible de mesa */
     TicketDto generarTicketPorNumero(Integer mesaNumero);
+
+    /** Las mesas a medio cobrar, con lo que ya han pagado. */
+    List<CobroAbiertoDto> abiertos();
 
     /** Registra el pago y libera la mesa */
     TicketDto pagar(PagarTicketRequest request);

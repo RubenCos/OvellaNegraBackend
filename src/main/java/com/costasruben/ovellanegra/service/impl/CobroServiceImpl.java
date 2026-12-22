@@ -143,6 +143,7 @@ public class CobroServiceImpl implements CobroService {
             if (request.getCliente() != null)
                 throw new RestauranteException("Los datos del cliente van en el cobro que liquida la cuenta.");
             ticket.setPagado(false);
+            tiempoReal.mesa(mesa); // los demás TPV guardan lo pagado de cada mesa, por si se quedan sin conexión
         }
 
         ticketRepository.save(ticket);
@@ -346,6 +347,13 @@ public class CobroServiceImpl implements CobroService {
                         Collectors.summingInt(PagoLinea::getCantidad)));
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<CobroAbiertoDto> abiertos() {
+        return ticketRepository.findByPagadoFalseAndPagadoHastaAhoraGreaterThan(BigDecimal.ZERO).stream()
+                .map(t -> new CobroAbiertoDto(t.getMesa().getId(), t.getPagadoHastaAhora())).toList();
+    }
+
     private void cerrarComandasDeLaMesa(Mesa mesa, boolean yaServida) {
         // Se marca cada comanda vía ComandaService (en vez de guardarla
         // directamente) para que difunda el cambio por WebSocket a
@@ -353,7 +361,9 @@ public class CobroServiceImpl implements CobroService {
         // y la tarjeta se queda "colgada" en Listas hasta que alguien recarga.
         List<Comanda> comandas = comandaRepository.findComandasActivasPorMesa(mesa.getId());
         comandas.forEach(c -> {
-            if (mesa.esBarra()) comandaService.cerrarVentaRapida(c.getId(), yaServida);
+            // Un TPV que pone claves dice aparte qué se ha servido; con uno anterior, lo cobrado sin conexión ya salió.
+            boolean llevaLaCuenta = c.getLineas().stream().anyMatch(l -> l.getClave() != null);
+            if (mesa.esBarra()) comandaService.cerrarVentaRapida(c.getId(), yaServida && !llevaLaCuenta);
             else comandaService.marcarPagada(c.getId());
         });
 

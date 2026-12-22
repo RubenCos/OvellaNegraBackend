@@ -90,6 +90,8 @@ Paquete base: `com.costasruben.ovellanegra`.
 - Lo que sume, cobre, descuente o devuelva trabaja con `CobroServiceImpl.cobrables`; lo de cocina, con los platos. Una cosa nueva sobre líneas tiene que decidir cuál de las dos quiere.
 
 ### Sin conexión
+- `ComandaServiceImpl.avanzar` y la vista del TPV (`packages/sinconexion/src/vista.ts` del frontend) aplican las mismas reglas: si cambia una, cambia la otra. Lo mismo entre `construirLineas` y `retenerCursosPosteriores` y su copia en `lineasLocales.ts`.
+- Lo que llega tarde ya ha pasado: se aplica lo que se pueda y lo demás se salta. Un rechazo para la cola de esa mesa hasta que alguien lo mire.
 - El TPV reenvía POST con la misma `Idempotency-Key` y puede mandar cobros con horas de retraso (`fechaHoraCliente`). Un POST nuevo tiene que funcionar bien en ese caso.
 - La caja cuenta un pago por la hora en que **llegó**; la factura lleva el día en que se **cobró**.
 

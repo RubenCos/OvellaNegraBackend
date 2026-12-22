@@ -22,7 +22,7 @@ import java.util.List;
 import java.util.Set;
 
 @Entity
-@Table(name = "lineas_comanda")
+@Table(name = "lineas_comanda", indexes = @Index(name = "idx_linea_clave", columnList = "restaurante_id, clave"))
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class LineaComanda {
 
@@ -78,6 +78,13 @@ public class LineaComanda {
     /** El mismo valor en la línea de un menú del día y en las de sus platos, que van a cocina a 0 €. */
     @Column(length = 8)
     private String menuGrupo;
+
+    /**
+     * Cómo la llama el TPV que la apuntó, para hablar de ella antes de que el servidor le dé un id. La de un menú
+     * acaba en #1, #2...; la de sus platos, además, en su parte. Al separar una línea se queda con ella la de siempre.
+     */
+    @Column(length = 60)
+    private String clave;
 
     /** Null sin descuento; 100 es una invitación. */
     @Column(precision = 5, scale = 2)

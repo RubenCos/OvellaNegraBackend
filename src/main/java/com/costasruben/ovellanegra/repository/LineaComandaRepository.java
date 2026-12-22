@@ -16,6 +16,12 @@ public interface LineaComandaRepository extends JpaRepository<LineaComanda, Long
 
     boolean existsByPlatoId(Long platoId);
 
+    /** La mesa de una línea, sin cargarla: hay que bloquear la mesa antes de leer cómo está. */
+    @Query("SELECT l.comanda.mesa.id FROM LineaComanda l WHERE (:clave IS NOT NULL AND l.clave = :clave) OR l.id = :id")
+    List<Long> mesaDe(@Param("clave") String clave, @Param("id") Long id);
+
+    List<LineaComanda> findByClave(String clave);
+
     /**
      * Comprueba si todas las líneas de una comanda están en un estado dado.
      * Usado para derivar automáticamente el estado global de la comanda.

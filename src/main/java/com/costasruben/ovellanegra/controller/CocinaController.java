@@ -5,6 +5,7 @@ import com.costasruben.ovellanegra.enums.Curso;
 
 
 import com.costasruben.ovellanegra.dto.AnularLineaRequest;
+import com.costasruben.ovellanegra.dto.AvancesRequest;
 import com.costasruben.ovellanegra.dto.ComandaDto;
 import com.costasruben.ovellanegra.dto.CrearComandaRequest;
 import com.costasruben.ovellanegra.enums.EstadoComanda;
@@ -97,6 +98,15 @@ public class CocinaController {
     @PostMapping("/{id}/marchar")
     public ComandaDto marchar(@PathVariable Long id, @RequestParam Curso curso) {
         return comandaService.marchar(id, curso);
+    }
+
+    /**
+     * Lo que un equipo hizo sin conexión con platos ya pedidos: empezar, terminar, marchar, servir o anular.
+     * POST /api/comandas/avances
+     */
+    @PostMapping("/avances")
+    public List<ComandaDto> avanzar(@Valid @RequestBody AvancesRequest request) {
+        return comandaService.avanzar(request);
     }
 
     /**
