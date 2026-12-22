@@ -57,6 +57,7 @@ public class MesaController {
         return mesaService.obtenerPorNumero(numero);
     }
 
+    /** POST /api/mesas — ADMIN, como cambiar a mano su estado o su sitio. */
     @PostMapping
     public ResponseEntity<MesaDto> crear(@RequestBody MesaDto dto) {
         return ResponseEntity.status(HttpStatus.CREATED).body(mesaService.crear(dto));

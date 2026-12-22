@@ -62,6 +62,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/auth/empleado", "/api/dispositivo/**").hasRole("DISPOSITIVO")
                         .requestMatchers("/api/empleados/**", "/api/dispositivos/**", "/api/informes/**", "/api/proveedores/**").hasRole("ADMIN")
                         .requestMatchers("/api/mesas/qr", "/api/mesas/*/qr").hasRole("ADMIN")
+                        // Las mesas las pone el dueño en el plano, y su estado lo llevan las comandas y el cobro: en la sala nadie lo toca a mano.
+                        .requestMatchers(HttpMethod.POST, "/api/mesas").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PATCH, "/api/mesas/*/estado", "/api/mesas/*/posicion").hasRole("ADMIN")
                         // El nombre y el logo se ven antes de meter el PIN.
                         .requestMatchers(HttpMethod.GET, "/api/config/marca").hasAnyRole("ADMIN", "EMPLEADO", "DISPOSITIVO")
                         .requestMatchers(HttpMethod.GET, "/api/zonas/**").hasAnyRole("ADMIN", "EMPLEADO")

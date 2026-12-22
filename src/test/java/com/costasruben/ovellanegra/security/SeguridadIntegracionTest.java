@@ -497,6 +497,21 @@ class SeguridadIntegracionTest {
     }
 
     @Test
+    void mesas_lasPoneYLasMueveSoloElDueno_yLaSalaSigueConLoSuyo() throws Exception {
+        String camarero = entrar(camareroId, "1234"), estado = "/api/mesas/" + mesaId + "/estado", posicion = "/api/mesas/" + mesaId + "/posicion";
+        mockMvc.perform(json(post("/api/mesas"), camarero, "{\"numero\":77,\"capacidad\":4}")).andExpect(status().isForbidden());
+        mockMvc.perform(json(patch(estado).param("estado", "OCUPADA"), camarero, null)).andExpect(status().isForbidden());
+        mockMvc.perform(json(patch(posicion), camarero, "{\"posX\":10,\"posY\":10}")).andExpect(status().isForbidden());
+
+        mockMvc.perform(json(post("/api/mesas"), admin, "{\"numero\":77,\"capacidad\":4}")).andExpect(status().isCreated());
+        mockMvc.perform(json(patch(estado).param("estado", "LIBRE"), admin, null)).andExpect(status().isOk());
+        mockMvc.perform(json(patch(posicion), admin, "{\"posX\":10,\"posY\":10}")).andExpect(status().isOk());
+        // Lo que sí usa la sala: ver las mesas y su venta rápida.
+        mockMvc.perform(json(get("/api/mesas"), camarero, null)).andExpect(status().isOk());
+        mockMvc.perform(json(post("/api/mesas/barra"), camarero, null)).andExpect(status().isOk());
+    }
+
+    @Test
     void qrDeLasMesas_soloElDueno_estable_yRenovable() throws Exception {
         String camarero = entrar(camareroId, "1234");
         mockMvc.perform(json(get("/api/mesas/qr"), camarero, null)).andExpect(status().isForbidden());
