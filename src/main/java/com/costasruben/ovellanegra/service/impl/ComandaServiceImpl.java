@@ -70,8 +70,8 @@ public class ComandaServiceImpl implements ComandaService {
         Mesa mesa = mesaRepository.bloquear(request.getMesaId())
                 .orElseThrow(() -> new EntityNotFoundException("Mesa no encontrada: " + request.getMesaId()));
 
-        // Una mesa solo tiene una comanda activa a la vez: si ya existe, el pedido
-        // es un "sigue" y sus líneas se añaden a esa comanda en vez de crear una
+        // Una mesa tiene una comanda activa (más si se han juntado mesas): si ya existe, el pedido
+        // es un "sigue" y sus líneas se añaden a la última en vez de crear una
         // fila nueva. No se bloquea si la mesa está ESPERANDO_COBRO: el cliente
         // puede seguir pidiendo rondas extra mientras el camarero cobra la cuenta
         // anterior; CobroServiceImpl ya suma todas las líneas de la comanda activa.
@@ -102,7 +102,7 @@ public class ComandaServiceImpl implements ComandaService {
         // Sin conexión la comida ya salió: no hay nada que esperar.
         // En la barra se pide y se paga de una vez: nadie va a marchar los segundos.
         if (!Boolean.TRUE.equals(request.getMarcharTodo()) && !sinConexion && !mesa.esBarra())
-            retenerCursosPosteriores(comanda.getLineas(), nuevas);
+            retenerCursosPosteriores(activas.stream().flatMap(c -> c.getLineas().stream()).toList(), nuevas);
         comanda.getLineas().addAll(nuevas);
 
         if (!esNueva) {
@@ -545,6 +545,11 @@ public class ComandaServiceImpl implements ComandaService {
     @Override @Transactional(readOnly = true)
     public void publicar(Long comandaId) {
         tiempoReal.comanda(obtenerPorId(comandaId));
+    }
+
+    @Override @Transactional(readOnly = true)
+    public void publicarMovida(Long comandaId, Long mesaOrigenId) {
+        tiempoReal.comandaMovida(obtenerPorId(comandaId), mesaOrigenId);
     }
 
     @Override @Transactional(readOnly = true)

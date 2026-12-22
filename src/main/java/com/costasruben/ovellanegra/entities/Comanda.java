@@ -2,6 +2,7 @@ package com.costasruben.ovellanegra.entities;
 
 import com.costasruben.ovellanegra.enums.EstadoComanda;
 import jakarta.persistence.*;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.TenantId;
 import lombok.*;
 
@@ -9,7 +10,12 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Solo se escribe la columna que cambia: si cocina termina un plato justo cuando la sala pasa la cuenta a otra mesa,
+ * guardar el estado no la devuelve a la mesa de antes.
+ */
 @Entity
+@DynamicUpdate
 @Table(name = "comandas")
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class Comanda {

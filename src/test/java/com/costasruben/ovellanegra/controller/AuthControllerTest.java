@@ -1,7 +1,6 @@
 package com.costasruben.ovellanegra.controller;
 
 import com.costasruben.ovellanegra.entities.Restaurante;
-import com.costasruben.ovellanegra.repository.RestauranteRepository;
 import com.costasruben.ovellanegra.dto.*;
 import com.costasruben.ovellanegra.enums.RolEmpleado;
 import com.costasruben.ovellanegra.enums.TipoDispositivo;
@@ -15,7 +14,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
@@ -35,8 +33,6 @@ class AuthControllerTest {
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private JwtService jwtService;
-    @MockitoBean private PasswordEncoder passwordEncoder;
-    @MockitoBean private RestauranteRepository restauranteRepository;
     @MockitoBean private AccesoService accesoService;
     @MockitoBean private com.costasruben.ovellanegra.service.SoporteService soporteService;
 
@@ -52,8 +48,7 @@ class AuthControllerTest {
 
     @Test
     void login_conCodigoYPinCorrectos_devuelveTokenConRestaurante() throws Exception {
-        when(restauranteRepository.findByCodigoIgnoreCaseAndActivoTrue("ovella")).thenReturn(Optional.of(ovella()));
-        when(passwordEncoder.matches("12345678", "hash")).thenReturn(true);
+        when(accesoService.identificar("ovella", "12345678")).thenReturn(Optional.of(ovella()));
         when(jwtService.generarToken("OVELLA", 1L)).thenReturn("token-fake");
 
         mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(body("ovella", "12345678")))
@@ -64,9 +59,8 @@ class AuthControllerTest {
     }
 
     @Test
-    void login_conPinIncorrecto_devuelve401() throws Exception {
-        when(restauranteRepository.findByCodigoIgnoreCaseAndActivoTrue("OVELLA")).thenReturn(Optional.of(ovella()));
-        when(passwordEncoder.matches(any(), any())).thenReturn(false);
+    void login_conCodigoOPinIncorrectos_devuelve401() throws Exception {
+        when(accesoService.identificar("OVELLA", "00000000")).thenReturn(Optional.empty());
 
         mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(body("OVELLA", "00000000")))
                 .andExpect(status().isUnauthorized());
@@ -74,12 +68,12 @@ class AuthControllerTest {
     }
 
     @Test
-    void login_conCodigoInexistente_devuelve401() throws Exception {
-        when(restauranteRepository.findByCodigoIgnoreCaseAndActivoTrue("OTRO")).thenReturn(Optional.empty());
+    void login_conDemasiadosIntentos_devuelve423YDiceCuantoEsperar() throws Exception {
+        when(accesoService.identificar(any(), any())).thenThrow(new ResponseStatusException(HttpStatus.LOCKED, "Demasiados intentos. Prueba en 60 s."));
 
-        mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(body("OTRO", "12345678")))
-                .andExpect(status().isUnauthorized());
-        verifyNoInteractions(passwordEncoder, jwtService);
+        mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(body("OVELLA", "12345678")))
+                .andExpect(status().isLocked()).andExpect(jsonPath("$.error").value("Demasiados intentos. Prueba en 60 s."));
+        verifyNoInteractions(jwtService);
     }
 
     @Test

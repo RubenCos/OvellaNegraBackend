@@ -2,6 +2,7 @@ package com.costasruben.ovellanegra.controller;
 
 import com.costasruben.ovellanegra.dto.MesaDto;
 import com.costasruben.ovellanegra.enums.EstadoMesa;
+import com.costasruben.ovellanegra.service.CambioMesaService;
 import com.costasruben.ovellanegra.service.MesaService;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.Test;
@@ -30,6 +31,9 @@ class MesaControllerTest {
 
     @MockitoBean
     private MesaService mesaService;
+
+    @MockitoBean
+    private CambioMesaService cambioMesaService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -129,6 +133,16 @@ class MesaControllerTest {
                 .andExpect(jsonPath("$.campos.posX").exists());
 
         verify(mesaService, never()).actualizarPosicion(any(), any());
+    }
+
+    @Test
+    void mover_devuelveLaMesaDeDestino_ySinDestinoEs400() throws Exception {
+        when(cambioMesaService.mover(9L, new com.costasruben.ovellanegra.dto.MoverMesaRequest(1L, true))).thenReturn(mesaDto());
+
+        mockMvc.perform(post("/api/mesas/9/mover").contentType(MediaType.APPLICATION_JSON).content("{\"destinoId\":1,\"juntar\":true}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.numero").value(5));
+        mockMvc.perform(post("/api/mesas/9/mover").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.campos.destinoId").exists());
     }
 
     @Test

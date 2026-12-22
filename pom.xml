@@ -15,7 +15,7 @@
 
     <groupId>com.restaurante</groupId>
     <artifactId>restaurante-app</artifactId>
-    <version>1.0.15</version>
+    <version>1.0.16</version>
     <name>restaurante-app</name>
     <description>Sistema integral de gestión de restaurante</description>
 

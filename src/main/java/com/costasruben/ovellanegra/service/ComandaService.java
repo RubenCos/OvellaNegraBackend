@@ -76,6 +76,9 @@ public interface ComandaService {
     /** Avisa a cocina y a la mesa de cómo ha quedado la comanda tras un cambio hecho desde fuera (un descuento). */
     void publicar(Long comandaId);
 
+    /** Lo mismo cuando la comanda acaba de cambiar de mesa: se avisa también a la de antes. */
+    void publicarMovida(Long comandaId, Long mesaOrigenId);
+
     List<ComandaDto> obtenerComandasActivas();
     List<ComandaDto> obtenerPorMesa(Long mesaId);
     ComandaDto obtenerPorId(Long id);

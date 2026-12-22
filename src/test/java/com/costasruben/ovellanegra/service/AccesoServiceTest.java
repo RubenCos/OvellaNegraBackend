@@ -52,7 +52,7 @@ class AccesoServiceTest {
     @BeforeEach
     void setUp() {
         servicio = new AccesoService(restauranteRepository, dispositivoRepository, empleadoRepository,
-                passwordEncoder, jwtService, tenantRunner, estadoAcceso, serieTicketRepository);
+                passwordEncoder, jwtService, tenantRunner, estadoAcceso, serieTicketRepository, new IntentosPin());
     }
 
     private Restaurante ovella() {
@@ -103,6 +103,25 @@ class AccesoServiceTest {
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED));
         verifyNoInteractions(tenantRunner, dispositivoRepository);
+    }
+
+    @Test
+    void entrarRegistrarYCambiarElPin_comparten_elLimiteDeIntentos() {
+        when(restauranteRepository.findByCodigoIgnoreCaseAndActivoTrue("ovella")).thenReturn(Optional.of(ovella()));
+        for (int i = 0; i < 4; i++) assertThat(servicio.identificar("ovella", "0000")).isEmpty();
+
+        // El quinto fallo, por la otra puerta, bloquea las dos; ni el PIN bueno entra hasta que pase la espera.
+        for (String pin : new String[]{"0000", "1234"})
+            assertThatThrownBy(() -> servicio.registrarDispositivo(new RegistrarDispositivoRequest("ovella", pin, "Barra", TipoDispositivo.TPV)))
+                    .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.LOCKED));
+        verify(passwordEncoder, never()).matches("1234", "hash-r");
+        verifyNoInteractions(tenantRunner);
+    }
+
+    @Test
+    void identificar_unCodigoQueNoExiste_noDiceNadaNiCuenta() {
+        for (int i = 0; i < 10; i++) assertThat(servicio.identificar("otro", "0000")).isEmpty();
+        verifyNoInteractions(passwordEncoder);
     }
 
     // ── Entrada con PIN ─────────────────────────────────────────

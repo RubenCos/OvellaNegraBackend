@@ -44,6 +44,7 @@ public class PlataformaService {
     private final EstadoAccesoCache estadoAcceso;
     private final ContactoRestauranteRepository contactos;
     private final DemoService demoService;
+    private final IntentosPin intentosPin;
     private final String usuario;
     private final String passwordHash;
     private final SecureRandom random = new SecureRandom();
@@ -55,7 +56,7 @@ public class PlataformaService {
     public PlataformaService(RestauranteRepository restauranteRepository, PasswordEncoder passwordEncoder,
                              JwtService jwtService, ZonaService zonaService, AccesoService accesoService,
                              TenantRunner tenantRunner, EstadoAccesoCache estadoAcceso,
-                             ContactoRestauranteRepository contactos, DemoService demoService,
+                             ContactoRestauranteRepository contactos, DemoService demoService, IntentosPin intentosPin,
                              @Value("${plataforma.usuario:}") String usuario,
                              @Value("${plataforma.password-hash:}") String passwordHash) {
         this.restauranteRepository = restauranteRepository;
@@ -67,6 +68,7 @@ public class PlataformaService {
         this.estadoAcceso = estadoAcceso;
         this.contactos = contactos;
         this.demoService = demoService;
+        this.intentosPin = intentosPin;
         this.usuario = usuario;
         this.passwordHash = passwordHash;
     }
@@ -182,6 +184,7 @@ public class PlataformaService {
         Restaurante r = restaurante(id);
         String pin = elegido != null ? elegido : String.format("%06d", random.nextInt(1_000_000));
         r.cambiarPin(passwordEncoder.encode(pin));
+        intentosPin.olvidar(id); // el dueño puede entrar ya con el nuevo
         return new PinGeneradoDto(pin);
     }
 

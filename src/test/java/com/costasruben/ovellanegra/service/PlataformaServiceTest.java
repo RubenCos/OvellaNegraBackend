@@ -40,7 +40,7 @@ class PlataformaServiceTest {
     private final DemoService demo = mock(DemoService.class);
 
     private PlataformaService servicio(String usuario, String hash) {
-        return new PlataformaService(repo, encoder, jwt, zonas, acceso, tenantRunner, estado, contactos, demo, usuario, hash);
+        return new PlataformaService(repo, encoder, jwt, zonas, acceso, tenantRunner, estado, contactos, demo, new IntentosPin(), usuario, hash);
     }
 
     private final PlataformaService servicio = servicio("operador", encoder.encode("secreta"));

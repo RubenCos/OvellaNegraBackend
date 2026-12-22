@@ -49,6 +49,7 @@ Paquete base: `com.costasruben.ovellanegra`.
 
 ### Bloqueos
 - Lo que toca la cuenta de una mesa (pedir, sacar la cuenta, cobrar, anular) empieza con `mesaRepository.bloquear`. Lo que numera, encadena, devuelve o cierra caja usa `restauranteRepository.bloquear`.
+- Si hacen falta dos mesas (`CambioMesaService`), por id de menor a mayor.
 - Si hacen falta los dos, siempre en el mismo orden: **mesa y después restaurante**. Al revés hay interbloqueo.
 - MySQL trabaja en REPEATABLE READ: después de esperar un bloqueo, una lectura normal puede devolver datos viejos. Lo que dependa del último valor se lee también con `@Lock(PESSIMISTIC_WRITE)`, como `RegistroFacturacionRepository.findFirstByOrderByIdDesc`.
 - No hagas llamadas HTTP dentro de una transacción. `VerifactuEnvio.enviar` muestra cómo separarlas.
@@ -74,6 +75,10 @@ Paquete base: `com.costasruben.ovellanegra`.
 - Las mesas con número desde `Mesa.PRIMERA_BARRA` son las de la venta rápida. No llevan zona ni QR. Lo que recorra mesas tiene que decidir si las quiere (`esBarra`).
 - Una comanda de barra puede estar cobrada y seguir en cocina (`porRecoger`).
 
+### Mesas juntadas
+- Una mesa puede tener varias comandas activas: `findComandasActivasPorMesa` es una lista, y lo que se haga con la mesa (marchar, servir, cobrar) va a todas.
+- `Mesa.comandas` tiene `orphanRemoval`: para cambiar una comanda de mesa se usa `setMesa`, sin tocar la lista, o Hibernate la borra.
+
 ### Menú del día
 - Un menú es un `Plato` de la categoría `MENU` más sus `MenuPlato`. Al pedirlo salen una línea que se cobra (`LineaComanda.esMenu`) y las de sus platos, a 0 € (`esDeMenu`), unidas por `menuGrupo`.
 - Lo que sume, cobre, descuente o devuelva trabaja con `CobroServiceImpl.cobrables`; lo de cocina, con los platos. Una cosa nueva sobre líneas tiene que decidir cuál de las dos quiere.
@@ -86,7 +91,7 @@ Paquete base: `com.costasruben.ovellanegra`.
 - Solo se publica con `TiempoRealPublisher`, que espera al commit. No uses `SimpMessagingTemplate` directamente.
 
 ### Un solo proceso
-- El broker STOMP, `EstadoAccesoCache`, los códigos de `SoporteService` y los tiempos de espera de `VerifactuEnvio` viven en memoria. Con dos instancias dejan de valer.
+- El broker STOMP, `EstadoAccesoCache`, `IntentosPin`, los códigos de `SoporteService` y los tiempos de espera de `VerifactuEnvio` viven en memoria. Con dos instancias dejan de valer.
 - Cada arranque hace `alter table`. No arranques otro backend contra la misma base mientras uno trabaja: MySQL puede cortar un cobro a medias con un «Deadlock». Lo mismo pasa con dos `@SpringBootTest` en procesos distintos.
 
 ## Cómo hacer lo habitual

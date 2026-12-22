@@ -2,7 +2,6 @@ package com.costasruben.ovellanegra.controller;
 
 import com.costasruben.ovellanegra.service.SoporteService;
 import com.costasruben.ovellanegra.dto.*;
-import com.costasruben.ovellanegra.repository.RestauranteRepository;
 import com.costasruben.ovellanegra.security.JwtService;
 import com.costasruben.ovellanegra.security.Sesion;
 import com.costasruben.ovellanegra.service.AccesoService;
@@ -10,7 +9,6 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
@@ -30,25 +28,18 @@ import java.util.Map;
 public class AuthController {
 
     private final JwtService jwtService;
-    private final PasswordEncoder passwordEncoder;
-    private final RestauranteRepository restauranteRepository;
     private final AccesoService accesoService;
     private final SoporteService soporteService;
 
-    public AuthController(JwtService jwtService, PasswordEncoder passwordEncoder,
-                          RestauranteRepository restauranteRepository, AccesoService accesoService,
-                          SoporteService soporteService) {
+    public AuthController(JwtService jwtService, AccesoService accesoService, SoporteService soporteService) {
         this.jwtService = jwtService;
-        this.passwordEncoder = passwordEncoder;
-        this.restauranteRepository = restauranteRepository;
         this.accesoService = accesoService;
         this.soporteService = soporteService;
     }
 
     @PostMapping("/login")
     public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request) {
-        return restauranteRepository.findByCodigoIgnoreCaseAndActivoTrue(request.getCodigo())
-                .filter(r -> passwordEncoder.matches(request.getPin(), r.getPinHash()))
+        return accesoService.identificar(request.getCodigo(), request.getPin())
                 .<ResponseEntity<?>>map(r -> ResponseEntity.ok(new LoginResponse(
                         jwtService.generarToken(r.getCodigo(), r.getId()), r.getCodigo(), r.getSlug())))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of(

@@ -628,6 +628,20 @@ class ComandaServiceImplTest {
         assertThat(dto.getLineas().get(1).getRetenida()).isTrue();
     }
 
+    @Test
+    void crearComanda_enUnaMesaJuntada_miraLaEsperaDeTodasSusComandas() {
+        cartaConCursos();
+        Comanda conEspera = Comanda.builder().id(98L).mesa(mesa(EstadoMesa.OCUPADA)).estado(EstadoComanda.PENDIENTE).build();
+        conEspera.getLineas().add(LineaComanda.builder().id(7L).comanda(conEspera).plato(platoDe(2L, "Raxo", CategoriaPlato.SEGUNDO))
+                .cantidad(1).precioUnitario(BigDecimal.TEN).curso(com.costasruben.ovellanegra.enums.Curso.SEGUNDO).retenida(true).build());
+        Comanda ultima = Comanda.builder().id(99L).mesa(mesa(EstadoMesa.OCUPADA)).estado(EstadoComanda.PENDIENTE).build();
+        when(comandaRepository.findComandasActivasPorMesa(10L)).thenReturn(List.of(conEspera, ultima));
+
+        ComandaDto dto = comandaService.crearComanda(envio(null, linea(2L, null)));
+
+        assertThat(dto.getLineas()).extracting(x -> x.getRetenida()).containsExactly(true);
+    }
+
     private Comanda comandaConEspera() {
         Comanda c = Comanda.builder().id(99L).mesa(mesa(EstadoMesa.OCUPADA)).estado(EstadoComanda.EN_PREPARACION).build();
         c.getLineas().add(LineaComanda.builder().id(1L).comanda(c).plato(platoDe(1L, "Croquetas", CategoriaPlato.ENTRANTE))

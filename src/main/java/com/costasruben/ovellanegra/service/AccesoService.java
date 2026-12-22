@@ -25,6 +25,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 /** Dispositivos registrados y empleados que entran en ellos con PIN. */
 @Service
@@ -41,11 +42,12 @@ public class AccesoService {
     private final TenantRunner tenantRunner;
     private final EstadoAccesoCache estadoAcceso;
     private final SerieTicketRepository serieTicketRepository;
+    private final IntentosPin intentos;
 
     public AccesoService(RestauranteRepository restauranteRepository, DispositivoRepository dispositivoRepository,
                          EmpleadoRepository empleadoRepository, PasswordEncoder passwordEncoder,
                          JwtService jwtService, TenantRunner tenantRunner, EstadoAccesoCache estadoAcceso,
-                         SerieTicketRepository serieTicketRepository) {
+                         SerieTicketRepository serieTicketRepository, IntentosPin intentos) {
         this.restauranteRepository = restauranteRepository;
         this.dispositivoRepository = dispositivoRepository;
         this.empleadoRepository = empleadoRepository;
@@ -54,12 +56,21 @@ public class AccesoService {
         this.tenantRunner = tenantRunner;
         this.estadoAcceso = estadoAcceso;
         this.serieTicketRepository = serieTicketRepository;
+        this.intentos = intentos;
+    }
+
+    /** El restaurante activo con ese código, si el PIN es el suyo; 423 si se ha fallado demasiado. */
+    public Optional<Restaurante> identificar(String codigo, String pin) {
+        return restauranteRepository.findByCodigoIgnoreCaseAndActivoTrue(codigo).filter(r -> pinBueno(r, pin));
+    }
+
+    private boolean pinBueno(Restaurante r, String pin) {
+        return intentos.comprobar(r.getId(), () -> passwordEncoder.matches(pin, r.getPinHash()));
     }
 
     /** La petición llega sin tenant (son las credenciales del restaurante), así que el alta va en su propia sesión. */
     public DispositivoRegistradoDto registrarDispositivo(RegistrarDispositivoRequest req) {
-        Restaurante r = restauranteRepository.findByCodigoIgnoreCaseAndActivoTrue(req.codigo())
-                .filter(x -> passwordEncoder.matches(req.pin(), x.getPinHash()))
+        Restaurante r = identificar(req.codigo(), req.pin())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Código o PIN incorrectos"));
         Dispositivo d = tenantRunner.enTenant(r.getId(), () -> {
             String prefijo = req.tipo().getPrefijoSerie();
@@ -155,7 +166,7 @@ public class AccesoService {
     public void cambiarPinRestaurante(CambiarMiPinRequest req) {
         Restaurante r = restauranteRepository.findById(TenantContext.requerido())
                 .orElseThrow(() -> new EntityNotFoundException("Restaurante no encontrado"));
-        if (!passwordEncoder.matches(req.actual(), r.getPinHash())) throw new RestauranteException("El PIN actual no es correcto.");
+        if (!pinBueno(r, req.actual())) throw new RestauranteException("El PIN actual no es correcto.");
         r.cambiarPin(passwordEncoder.encode(req.nuevo()));
     }
 

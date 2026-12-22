@@ -35,6 +35,12 @@ public class TiempoRealPublisher {
         enviar(base + "/mesa/" + dto.getMesaId(), dto);
     }
 
+    /** Una comanda que ha cambiado de mesa: también lo sabe quien tenga abierta la de antes. */
+    public void comandaMovida(ComandaDto dto, Long mesaOrigenId) {
+        comanda(dto);
+        enviar(base() + "/mesa/" + mesaOrigenId, dto);
+    }
+
     public void plato(Plato plato) {
         enviar(base() + "/carta",
                 new CartaEvento(plato.getId(), Boolean.TRUE.equals(plato.getDisponible()), plato.getRacionesDisponibles()));
