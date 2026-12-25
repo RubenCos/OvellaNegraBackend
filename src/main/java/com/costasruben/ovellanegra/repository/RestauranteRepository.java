@@ -24,6 +24,8 @@ public interface RestauranteRepository extends JpaRepository<Restaurante, Long> 
     @Query("select r.id from Restaurante r where r.jornada is null or r.jornada < :dia")
     List<Long> conJornadaAnteriorA(@Param("dia") LocalDate dia);
 
+    boolean existsByNifAndPrefijoSerieIsNullAndIdNot(String nif, Long id);
+
     // Consultas nativas: no las filtra @TenantId, así que cuentan para todos los restaurantes a la vez.
     // Cada fila es [restaurante_id, valor].
 
@@ -35,6 +37,11 @@ public interface RestauranteRepository extends JpaRepository<Restaurante, Long> 
 
     @Query(value = "SELECT restaurante_id, MAX(fecha_hora) FROM comandas GROUP BY restaurante_id", nativeQuery = true)
     List<Object[]> ultimaComanda();
+
+    /** Facturas sin prefijo que otro local registró con ese NIF, aunque ahora tenga otro. */
+    @Query(value = "SELECT COUNT(*) FROM registros_facturacion WHERE nif_emisor = :nif AND restaurante_id <> :id"
+            + " AND num_serie_factura NOT LIKE 'L%'", nativeQuery = true)
+    long facturasDeOtroCon(@Param("nif") String nif, @Param("id") Long id);
 
     /**
      * Bloquea la fila del restaurante hasta el commit. Lo usa el cierre de caja: dos cierres

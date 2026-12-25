@@ -84,11 +84,11 @@ public class MesaServiceImpl implements MesaService {
     @Override
     @Transactional
     public MesaDto barra() {
-        // Una por dispositivo (TPV2 → 9002): dos ventas rápidas a la vez en TPV distintos no se mezclan.
+        // Una por dispositivo (TPV2 o L7TPV2 → 9002): dos ventas rápidas a la vez en TPV distintos no se mezclan.
         // El bloqueo va antes de mirar: si el TPV la pide dos veces a la vez, la segunda encuentra la que creó la primera.
         restauranteRepository.bloquear(TenantContext.requerido());
         String serie = Sesion.actual().map(Sesion::serie).orElse(null);
-        int numero = Mesa.PRIMERA_BARRA + (serie == null ? 0 : Integer.parseInt(serie.replaceAll("\\D", "")));
+        int numero = Mesa.PRIMERA_BARRA + (serie == null ? 0 : Integer.parseInt(serie.replaceAll("^.*\\D", "")));
         return toDto(mesaRepository.findByNumero(numero).orElseGet(() -> mesaRepository.save(
                 Mesa.builder().numero(numero).capacidad(1).estado(EstadoMesa.LIBRE).build())));
     }

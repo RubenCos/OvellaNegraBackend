@@ -16,7 +16,8 @@ import java.util.List;
  */
 @Entity
 @DynamicUpdate
-@Table(name = "comandas")
+@Table(name = "comandas",
+        indexes = @Index(name = "idx_comandas_restaurante", columnList = "restaurante_id, pagada, por_recoger, fecha_hora"))
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class Comanda {
 

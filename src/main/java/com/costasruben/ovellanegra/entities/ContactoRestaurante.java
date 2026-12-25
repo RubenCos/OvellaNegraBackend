@@ -5,7 +5,8 @@ import org.hibernate.annotations.TenantId;
 
 /** Con quién habla el operador del SaaS en cada restaurante. Solo lo ve la plataforma. */
 @Entity
-@Table(name = "contactos_restaurante")
+@Table(name = "contactos_restaurante",
+        indexes = @Index(name = "idx_contactos_restaurante_restaurante", columnList = "restaurante_id"))
 public class ContactoRestaurante {
 
     @Id

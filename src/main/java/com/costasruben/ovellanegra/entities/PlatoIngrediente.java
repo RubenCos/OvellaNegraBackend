@@ -11,7 +11,8 @@ import java.math.BigDecimal;
  * Al confirmar una comanda se descuenta {@code cantidadUsada} por ración.
  */
 @Entity
-@Table(name = "plato_ingredientes")
+@Table(name = "plato_ingredientes",
+        indexes = @Index(name = "idx_plato_ingredientes_restaurante", columnList = "restaurante_id"))
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class PlatoIngrediente {
 

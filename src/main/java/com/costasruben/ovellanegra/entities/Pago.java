@@ -13,7 +13,8 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 @Builder
 @Entity
-@Table(name = "pagos")
+@Table(name = "pagos",
+        indexes = @Index(name = "idx_pagos_restaurante", columnList = "restaurante_id, fecha"))
 public class Pago {
 
     @Id

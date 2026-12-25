@@ -16,7 +16,8 @@ import java.time.LocalDateTime;
  */
 @Entity
 @Immutable
-@Table(name = "lineas_anuladas")
+@Table(name = "lineas_anuladas",
+        indexes = @Index(name = "idx_lineas_anuladas_restaurante", columnList = "restaurante_id"))
 @Getter
 @NoArgsConstructor
 @AllArgsConstructor

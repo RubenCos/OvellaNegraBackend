@@ -59,6 +59,10 @@ public class Restaurante {
     @Column(length = 200)
     private String domicilio;
 
+    /** Delante de la serie de sus facturas si otro local usa su NIF: L7TPV1. Una vez puesto no se quita. */
+    @Column(length = 20)
+    private String prefijoSerie;
+
     @Column(length = 300)
     private String logoUrl;
 
@@ -130,6 +134,15 @@ public class Restaurante {
         this.domicilio = domicilio;
     }
 
+    public void numerarAparte() {
+        if (prefijoSerie == null) prefijoSerie = "L" + id;
+    }
+
+    /** La serie con la que numera este local: TPV1 o, si comparte NIF con otro, L7TPV1. */
+    public String serie(String base) {
+        return prefijoSerie == null || base.startsWith(prefijoSerie) ? base : prefijoSerie + base;
+    }
+
     public void cambiarMarca(String nombre, String logoUrl, String color) {
         this.nombre = nombre;
         this.logoUrl = logoUrl;
@@ -171,6 +184,8 @@ public class Restaurante {
     public LocalDateTime getSuspendidoDesde() { return suspendidoDesde; }
     public String getMotivoSuspension() { return motivoSuspension; }
     public String getNif() { return nif; }
+
+    public String getPrefijoSerie() { return prefijoSerie; }
     public String getRazonSocial() { return razonSocial; }
     public String getDomicilio() { return domicilio; }
     public String getLogoUrl() { return logoUrl; }

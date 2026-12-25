@@ -25,7 +25,7 @@ public interface ComandaRepository extends JpaRepository<Comanda, Long> {
         SELECT DISTINCT c FROM Comanda c
         LEFT JOIN FETCH c.lineas l
         LEFT JOIN FETCH l.plato
-        WHERE c.pagada = false OR (c.porRecoger = true AND c.fechaHora > :recogerDesde)
+        WHERE c.pagada = false OR (c.pagada = true AND c.porRecoger = true AND c.fechaHora > :recogerDesde)
         ORDER BY c.fechaHora ASC
         """)
     List<Comanda> findComandasActivas(@Param("recogerDesde") LocalDateTime recogerDesde);

@@ -38,6 +38,8 @@ Paquete base: `com.costasruben.ovellanegra`.
 
 ### Aislamiento entre restaurantes
 - Toda entidad lleva `restaurante_id` con `@TenantId`; la única excepción es `Restaurante`. Hibernate filtra solo, así que no se filtra a mano.
+- Una tabla nueva lleva un índice que empiece por `restaurante_id`, seguido de lo que más se filtre: todas las consultas pasan por él.
+- Cada local tiene una sola marca, y son columnas de `Restaurante`. No hay varias marcas en una cocina.
 - Las consultas **nativas no se filtran**. Las que hay cuentan o buscan en todos los restaurantes a propósito, para la plataforma o las tareas programadas.
 - El restaurante sale de `TenantContext`, nunca del cuerpo ni de un parámetro. Las excepciones son `/api/public/{slug}` y `/api/plataforma/**`.
 - Sin petición HTTP (tareas `@Scheduled`) o para actuar sobre otro restaurante, usa `TenantRunner.enTenant(id, ...)`. `TenantContext.set` solo no basta si ya hay una sesión de Hibernate abierta.
@@ -62,6 +64,7 @@ Paquete base: `com.costasruben.ovellanegra`.
 - `LineaComanda.precioUnitario` es lo que se cobra, con el descuento ya aplicado. El precio de antes está en `precioCarta`, solo si hay descuento.
 - Una factura numerada no se borra ni se modifica. Una venta real se deshace con una rectificativa (`DevolucionService`), con importes negativos; la de algo que no existió, o con el cliente mal, se anula (`FacturaCompletaService`) y conserva su número.
 - Las líneas y los cobros están en la factura de la venta: en una F3 o en una completa corregida, `ticket.venta()`. Buscar `PagoLinea` por el id de la completa no encuentra nada.
+- Dos locales pueden tener el mismo NIF, y para la AEAT una factura es NIF, número y fecha: el segundo lleva `Restaurante.prefijoSerie` y **toda serie pasa por `Restaurante.serie`**. El TPV numera sin conexión, así que el prefijo se pone antes de registrar sus equipos y ya no se quita.
 - Cada tipo de factura lleva su serie: `TPV1` simplificadas, `TPV1F` completas y `...R` sus rectificativas.
 - Los `RegistroFacturacion` no se borran, y su huella y su XML no se tocan: cada uno enlaza con el anterior y cambiar uno rompe la cadena. Lo que la AEAT rechaza se corrige con un registro nuevo (`VerifactuService.reenviar`).
 - El formato de la huella y del XML lo fija la AEAT. `VerifactuXmlTest` lo comprueba con sus ejemplos oficiales y sus XSD, y `SimuladorAeat` aplica sus reglas de alta, subsanación y anulación: si fallan, lo que está mal es el código, no el test.

@@ -285,4 +285,44 @@ class PlataformaIntegracionTest {
         // El de siempre no lleva nada de ejemplo.
         mockMvc.perform(json(get("/api/carta/admin/todas"), admin, null)).andExpect(jsonPath("$.length()").value(0));
     }
+
+    @Test
+    void dosLocalesConElMismoNif_noRepitenNumeracion() throws Exception {
+        int dni = 10_000_000 + new java.util.Random().nextInt(80_000_000);
+        String fiscal = "{\"nif\":\"" + dni + "TRWAGMYFPDXBNJZSQVHLCKE".charAt(dni % 23) + "\",\"razonSocial\":\"Dos SL\",\"domicilio\":\"Rúa 1\"}";
+        mockMvc.perform(json(patch("/api/plataforma/restaurantes/" + r.getId() + "/fiscal"), plataforma, fiscal)).andExpect(status().isOk());
+
+        String sufijo = UUID.randomUUID().toString().substring(0, 8);
+        Restaurante otro = restauranteRepository.save(new Restaurante("Dos", "test-dos-" + sufijo, "TD" + sufijo, passwordEncoder.encode("9999"), false));
+        try {
+            String ruta = "/api/plataforma/restaurantes/" + otro.getId();
+            MvcResult viejo = registrar(otro);
+            String equipo = ruta + "/dispositivos/" + leer(viejo, "$.dispositivo.id") + "?activo=";
+
+            // Ya tiene un TPV1 como el del primero: hasta darlo de baja no se puede compartir el NIF.
+            mockMvc.perform(json(patch(ruta + "/fiscal"), plataforma, fiscal)).andExpect(status().isBadRequest());
+            mockMvc.perform(json(patch(equipo + "false"), plataforma, null)).andExpect(status().isOk());
+            mockMvc.perform(json(patch(ruta + "/fiscal"), plataforma, fiscal)).andExpect(status().isOk());
+            mockMvc.perform(json(patch(equipo + "true"), plataforma, null)).andExpect(status().isBadRequest());
+
+            MvcResult nuevo = registrar(otro);
+            org.assertj.core.api.Assertions.assertThat(leer(nuevo, "$.dispositivo.serie")).isEqualTo("L" + otro.getId() + "TPV2");
+            String eid = leer(mockMvc.perform(json(post("/api/empleados"), jwtService.generarToken(otro.getCodigo(), otro.getId()),
+                    "{\"nombre\":\"Leo\",\"rol\":\"CAMARERO\",\"pin\":\"1234\"}")).andExpect(status().isCreated()).andReturn(), "$.id");
+            String leo = leer(mockMvc.perform(json(post("/api/auth/empleado"), leer(nuevo, "$.token"), "{\"empleadoId\":" + eid + ",\"pin\":\"1234\"}"))
+                    .andExpect(status().isOk()).andReturn(), "$.token");
+            mockMvc.perform(json(post("/api/mesas/barra"), leo, null)).andExpect(jsonPath("$.numero").value(9002)); // el prefijo no cuenta
+            // El primero sigue como estaba, también si se corrige su domicilio.
+            mockMvc.perform(json(patch("/api/plataforma/restaurantes/" + r.getId() + "/fiscal"), plataforma, fiscal)).andExpect(status().isOk());
+            org.assertj.core.api.Assertions.assertThat(leer(registrar(r), "$.dispositivo.serie")).isEqualTo("TPV2");
+        } finally {
+            borrar(otro.getId());
+        }
+    }
+
+    private MvcResult registrar(Restaurante de) throws Exception {
+        return mockMvc.perform(json(post("/api/auth/dispositivo"), null,
+                        "{\"codigo\":\"" + de.getCodigo() + "\",\"pin\":\"9999\",\"nombre\":\"Otro\",\"tipo\":\"TPV\"}"))
+                .andExpect(status().isCreated()).andReturn();
+    }
 }

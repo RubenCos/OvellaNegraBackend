@@ -8,7 +8,8 @@ import java.time.LocalDateTime;
 
 /** Persona que entra en un dispositivo con su PIN. Cada cobro queda firmado con ella. */
 @Entity
-@Table(name = "empleados")
+@Table(name = "empleados",
+        indexes = @Index(name = "idx_empleados_restaurante", columnList = "restaurante_id"))
 public class Empleado {
 
     @Id

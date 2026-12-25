@@ -7,7 +7,8 @@ import java.time.LocalDateTime;
 
 /** Cada vez que el operador del SaaS entra en el backoffice de un restaurante. El dueño lo ve y nadie lo borra. */
 @Entity
-@Table(name = "accesos_soporte")
+@Table(name = "accesos_soporte",
+        indexes = @Index(name = "idx_accesos_soporte_restaurante", columnList = "restaurante_id, fecha"))
 public class AccesoSoporte {
 
     @Id

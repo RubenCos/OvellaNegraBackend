@@ -16,7 +16,8 @@ import org.springframework.web.server.ResponseStatusException;
 /**
  * Numeración correlativa de tickets, una serie por dispositivo (TPV1, TPV2...) y
  * WEB para lo cobrado sin dispositivo. Al tener cada TPV su propia serie, dos
- * dispositivos sin conexión nunca generan el mismo número.
+ * dispositivos sin conexión nunca generan el mismo número. Un local que comparte NIF con
+ * otro lleva además su prefijo ({@link com.costasruben.ovellanegra.entities.Restaurante#serie}).
  */
 @Service
 public class NumeracionTicketService {
@@ -60,10 +61,10 @@ public class NumeracionTicketService {
         asignarEnSerie(rectificativa, serieOriginal + "R", null);
     }
 
-    private void asignarEnSerie(Ticket ticket, String serie, Long numeroDispositivo) {
+    private void asignarEnSerie(Ticket ticket, String base, Long numeroDispositivo) {
         // Un cobro a la vez por restaurante desde aquí hasta el commit: sin esto, los dos primeros cobros de
         // una serie la crean a la vez (interbloqueo en MySQL), y la cadena Verifactu que viene después también lo pide.
-        restauranteRepository.bloquear(TenantContext.requerido());
+        String serie = restauranteRepository.bloquear(TenantContext.requerido()).map(r -> r.serie(base)).orElse(base);
         SerieTicket s = serieRepository.findBySerie(serie)
                 .orElseGet(() -> serieRepository.saveAndFlush(new SerieTicket(serie)));
         long numero;

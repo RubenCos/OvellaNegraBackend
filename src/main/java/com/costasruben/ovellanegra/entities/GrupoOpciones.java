@@ -8,7 +8,8 @@ import java.util.List;
 
 /** Opciones que se eligen juntas al pedir un plato: «Punto de la carne», «Salsas», «Sin…». */
 @Entity
-@Table(name = "grupos_opciones")
+@Table(name = "grupos_opciones",
+        indexes = @Index(name = "idx_grupos_opciones_restaurante", columnList = "restaurante_id"))
 public class GrupoOpciones {
 
     @Id

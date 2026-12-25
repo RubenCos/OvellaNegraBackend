@@ -10,7 +10,8 @@ import java.math.BigDecimal;
 
 /** Un plato que se puede elegir en un menú del día. El menú es a su vez un plato de la categoría MENU. */
 @Entity
-@Table(name = "menu_platos")
+@Table(name = "menu_platos",
+        indexes = @Index(name = "idx_menu_platos_restaurante", columnList = "restaurante_id"))
 public class MenuPlato {
 
     @Id

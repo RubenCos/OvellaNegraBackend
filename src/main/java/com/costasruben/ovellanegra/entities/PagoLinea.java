@@ -11,7 +11,8 @@ import lombok.*;
  * modal de cobro (o desde otro dispositivo).
  */
 @Entity
-@Table(name = "pago_lineas")
+@Table(name = "pago_lineas",
+        indexes = @Index(name = "idx_pago_lineas_restaurante", columnList = "restaurante_id"))
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class PagoLinea {
 

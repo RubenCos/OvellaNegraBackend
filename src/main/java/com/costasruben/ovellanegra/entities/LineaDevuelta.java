@@ -8,7 +8,8 @@ import org.hibernate.annotations.TenantId;
  * propósito: PagoLinea cuenta lo cobrado y una devolución no puede "descobrar" la línea.
  */
 @Entity
-@Table(name = "lineas_devueltas")
+@Table(name = "lineas_devueltas",
+        indexes = @Index(name = "idx_lineas_devueltas_restaurante", columnList = "restaurante_id"))
 public class LineaDevuelta {
 
     @Id

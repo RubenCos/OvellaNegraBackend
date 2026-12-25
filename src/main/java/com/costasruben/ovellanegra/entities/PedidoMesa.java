@@ -14,7 +14,8 @@ import java.time.LocalDateTime;
  * cocina ni a la cuenta.
  */
 @Entity
-@Table(name = "pedidos_mesa", uniqueConstraints = @UniqueConstraint(columnNames = "clave"))
+@Table(name = "pedidos_mesa", uniqueConstraints = @UniqueConstraint(columnNames = "clave"),
+        indexes = @Index(name = "idx_pedidos_mesa_restaurante", columnList = "restaurante_id, estado, fecha"))
 public class PedidoMesa {
 
     /** Pasado este tiempo sin que nadie lo atienda ya no se puede aceptar: el cliente habrá avisado o se habrá ido. */

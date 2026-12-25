@@ -104,12 +104,15 @@ public class PlataformaService {
         if (demo && req.nif() != null && !req.nif().isBlank()) throw demoSinNif();
         Restaurante nuevo = new Restaurante(req.nombre(), req.slug(),
                 req.codigo().toUpperCase(), passwordEncoder.encode(req.pin()), req.inventarioHabilitado());
-        if (req.nif() != null && !req.nif().isBlank())
-            nuevo.cambiarDatosFiscales(nifValido(req.nif()),
-                    req.razonSocial() == null || req.razonSocial().isBlank() ? req.nombre() : req.razonSocial().trim(),
-                    req.domicilio() == null || req.domicilio().isBlank() ? null : req.domicilio().trim());
+        String nif = req.nif() == null || req.nif().isBlank() ? null : nifValido(req.nif());
         if (demo) nuevo.marcarDemo();
         Restaurante creado = restauranteRepository.save(nuevo);
+        if (nif != null) { // después de guardarlo: el prefijo sale de su id
+            facturarCon(creado, nif,
+                    req.razonSocial() == null || req.razonSocial().isBlank() ? req.nombre() : req.razonSocial().trim(),
+                    req.domicilio() == null || req.domicilio().isBlank() ? null : req.domicilio().trim());
+            creado = restauranteRepository.save(creado);
+        }
         if (demo) tenantRunner.enTenant(creado.getId(), () -> { demoService.cargar(); return null; });
         else zonaService.crearZonaPorDefecto(creado.getId());
         return RestauranteDto.of(creado);
@@ -199,8 +202,21 @@ public class PlataformaService {
     public RestauranteDto cambiarDatosFiscales(Long id, DatosFiscalesRequest req) {
         Restaurante r = restaurante(id);
         if (r.isDemo()) throw demoSinNif();
-        r.cambiarDatosFiscales(nifValido(req.nif()), req.razonSocial().trim(), req.domicilio().trim());
+        facturarCon(r, nifValido(req.nif()), req.razonSocial().trim(), req.domicilio().trim());
         return RestauranteDto.of(r);
+    }
+
+    /** Para la AEAT una factura es su NIF, su número y su fecha: dos locales con el mismo NIF no pueden numerar igual. */
+    private void facturarCon(Restaurante r, String nif, String razonSocial, String domicilio) {
+        if (r.getPrefijoSerie() == null && (restauranteRepository.existsByNifAndPrefijoSerieIsNullAndIdNot(nif, r.getId())
+                || restauranteRepository.facturasDeOtroCon(nif, r.getId()) > 0)) {
+            // El TPV imprime sus números sin preguntar al servidor: a uno ya registrado no se le puede cambiar la serie.
+            if (porRestaurante(restauranteRepository.contarDispositivosActivos()).getOrDefault(r.getId(), 0L) > 0)
+                throw new RestauranteException("Otro local factura con el NIF " + nif + " y este ya tiene equipos con la misma"
+                        + " numeración. Da de baja sus equipos cuando no les quede nada por subir, guarda el NIF y regístralos de nuevo.");
+            r.numerarAparte();
+        }
+        r.cambiarDatosFiscales(nif, razonSocial, domicilio);
     }
 
     private static RestauranteException demoSinNif() {

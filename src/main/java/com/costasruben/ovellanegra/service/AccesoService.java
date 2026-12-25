@@ -77,8 +77,9 @@ public class AccesoService {
         Dispositivo d = tenantRunner.enTenant(r.getId(), () -> {
             String prefijo = req.tipo().getPrefijoSerie();
             int n = 1;
-            while (dispositivoRepository.existsBySerie(prefijo + n)) n++;
-            return dispositivoRepository.save(new Dispositivo(req.nombre(), req.tipo(), prefijo + n));
+            // Tampoco el de uno anterior al prefijo del local: con el número se elige su mesa de barra.
+            while (dispositivoRepository.existsBySerie(prefijo + n) || dispositivoRepository.existsBySerie(r.serie(prefijo + n))) n++;
+            return dispositivoRepository.save(new Dispositivo(req.nombre(), req.tipo(), r.serie(prefijo + n)));
         });
         String token = jwtService.generarTokenDispositivo(r.getId(), d.getId(), d.getSerie(), d.getTipo());
         return new DispositivoRegistradoDto(token, DispositivoDto.of(d), r.getNombre(), r.getSlug());
@@ -181,6 +182,8 @@ public class AccesoService {
     public DispositivoDto activarDispositivo(Long id, boolean activo) {
         Dispositivo d = dispositivoRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Dispositivo no encontrado: " + id));
+        if (activo && restauranteRepository.findById(TenantContext.requerido()).filter(r -> !r.serie(d.getSerie()).equals(d.getSerie())).isPresent())
+            throw new RestauranteException("Este equipo numera como otro local con el mismo NIF. Regístralo de nuevo.");
         if (d.isActivo() && !activo) red.alDarDeBaja(id);
         d.setActivo(activo);
         estadoAcceso.invalidarDispositivo(id);

@@ -6,7 +6,8 @@ import org.hibernate.annotations.TenantId;
 import java.math.BigDecimal;
 
 @Entity
-@Table(name = "opciones")
+@Table(name = "opciones",
+        indexes = @Index(name = "idx_opciones_restaurante", columnList = "restaurante_id"))
 public class Opcion {
 
     @Id

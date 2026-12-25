@@ -242,4 +242,42 @@ class PlataformaServiceTest {
                 .isInstanceOf(RestauranteException.class);
         assertThat(r.getNif()).isEqualTo("12345678Z");
     }
+
+    private static final DatosFiscalesRequest FISCAL = new DatosFiscalesRequest("B12345674", "Casa SL", "Rúa 1");
+
+    @Test
+    void cambiarDatosFiscales_conElNifDeOtroLocal_numeraAparte() {
+        Restaurante r = casa(7L);
+        when(repo.existsByNifAndPrefijoSerieIsNullAndIdNot("B12345674", 7L)).thenReturn(true);
+        servicio.cambiarDatosFiscales(7L, FISCAL);
+        assertThat(r.serie("TPV1")).isEqualTo("L7TPV1");
+        assertThat(r.serie("L7TPV1")).isEqualTo("L7TPV1");
+    }
+
+    @Test
+    void cambiarDatosFiscales_conElNifQueOtroUsoAntes_tambienNumeraAparte() {
+        Restaurante r = casa(7L);
+        when(repo.facturasDeOtroCon("B12345674", 7L)).thenReturn(3L);
+        servicio.cambiarDatosFiscales(7L, FISCAL);
+        assertThat(r.getPrefijoSerie()).isEqualTo("L7");
+    }
+
+    @Test
+    void cambiarDatosFiscales_conNifCompartidoYEquiposYaNumerando_noCambiaNada() {
+        Restaurante r = casa(7L);
+        when(repo.existsByNifAndPrefijoSerieIsNullAndIdNot("B12345674", 7L)).thenReturn(true);
+        when(repo.contarDispositivosActivos()).thenReturn(List.<Object[]>of(new Object[]{7L, 1L}));
+        assertThatThrownBy(() -> servicio.cambiarDatosFiscales(7L, FISCAL))
+                .isInstanceOf(RestauranteException.class).hasMessageContaining("regístralos de nuevo");
+        assertThat(r.getNif()).isNull();
+        assertThat(r.serie("TPV1")).isEqualTo("TPV1");
+    }
+
+    @Test
+    void cambiarDatosFiscales_conNifPropio_sigueSinPrefijoAunqueTengaEquipos() {
+        Restaurante r = casa(7L);
+        when(repo.contarDispositivosActivos()).thenReturn(List.<Object[]>of(new Object[]{7L, 1L}));
+        servicio.cambiarDatosFiscales(7L, FISCAL);
+        assertThat(r.getPrefijoSerie()).isNull();
+    }
 }

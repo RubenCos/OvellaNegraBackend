@@ -20,7 +20,8 @@ import java.util.List;
 import java.util.Set;
 
 @Entity
-@Table(name = "platos")
+@Table(name = "platos",
+        indexes = @Index(name = "idx_platos_restaurante", columnList = "restaurante_id"))
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class Plato {
 

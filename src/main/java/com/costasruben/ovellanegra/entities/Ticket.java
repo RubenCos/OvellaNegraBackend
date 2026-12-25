@@ -11,7 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Entity
-@Table(name = "tickets", uniqueConstraints = @UniqueConstraint(columnNames = {"restaurante_id", "serie", "numero"}))
+@Table(name = "tickets", uniqueConstraints = @UniqueConstraint(columnNames = {"restaurante_id", "serie", "numero"}),
+        indexes = @Index(name = "idx_tickets_restaurante", columnList = "restaurante_id, fecha_expedicion"))
 @Getter
 @Setter
 @NoArgsConstructor

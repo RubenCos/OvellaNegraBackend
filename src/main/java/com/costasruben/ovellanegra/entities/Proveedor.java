@@ -5,7 +5,8 @@ import org.hibernate.annotations.TenantId;
 
 /** A quién se le compra. Un ingrediente apunta al suyo con {@code Inventario.proveedorId}. */
 @Entity
-@Table(name = "proveedores")
+@Table(name = "proveedores",
+        indexes = @Index(name = "idx_proveedores_restaurante", columnList = "restaurante_id"))
 public class Proveedor {
 
     @Id

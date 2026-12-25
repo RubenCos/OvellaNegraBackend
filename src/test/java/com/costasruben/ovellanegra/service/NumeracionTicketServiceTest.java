@@ -1,5 +1,6 @@
 package com.costasruben.ovellanegra.service;
 
+import com.costasruben.ovellanegra.entities.Restaurante;
 import com.costasruben.ovellanegra.entities.SerieTicket;
 import com.costasruben.ovellanegra.entities.Ticket;
 import com.costasruben.ovellanegra.enums.RolEmpleado;
@@ -18,6 +19,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
@@ -33,12 +35,13 @@ class NumeracionTicketServiceTest {
 
     @Mock private SerieTicketRepository serieRepository;
     @Mock private TicketRepository ticketRepository;
+    @Mock private RestauranteRepository restaurantes;
     private NumeracionTicketService numeracion;
 
     @BeforeEach
     void setUp() {
         TenantContext.set(1L);
-        numeracion = new NumeracionTicketService(serieRepository, ticketRepository, mock(RestauranteRepository.class));
+        numeracion = new NumeracionTicketService(serieRepository, ticketRepository, restaurantes);
     }
 
     @AfterEach
@@ -114,5 +117,24 @@ class NumeracionTicketServiceTest {
         t.setNumero(3L);
         numeracion.asignar(t, null);
         verifyNoInteractions(serieRepository);
+    }
+
+    @Test
+    void enUnLocalQueComparteNif_todasLasSeriesLlevanSuPrefijo() {
+        Restaurante r = new Restaurante("Dos", "dos", "DOS", "h", false);
+        ReflectionTestUtils.setField(r, "id", 7L);
+        r.numerarAparte();
+        when(restaurantes.bloquear(1L)).thenReturn(Optional.of(r));
+        for (String s : List.of("L7WEB", "L7TPV1", "L7TPV1F", "L7TPV1R")) serie(s, 0);
+
+        Ticket web = new Ticket(), tpv = new Ticket(), completa = new Ticket(), rectificativa = new Ticket();
+        numeracion.asignar(web, null);
+        desdeTpv("L7TPV1");
+        numeracion.asignar(tpv, 4L); // el que ya imprimió el TPV, tal cual
+        numeracion.asignarCompleta(completa, "L7TPV1");
+        numeracion.asignarRectificativa(rectificativa, "TPV1"); // la de una factura anterior al prefijo
+
+        assertThat(List.of(web, tpv, completa, rectificativa)).extracting(Ticket::getNumeroCompleto)
+                .containsExactly("L7WEB-000001", "L7TPV1-000004", "L7TPV1F-000001", "L7TPV1R-000001");
     }
 }
