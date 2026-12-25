@@ -28,6 +28,8 @@ import com.costasruben.ovellanegra.service.MenuService;
 import com.costasruben.ovellanegra.service.OpcionesService;
 import com.costasruben.ovellanegra.service.TiempoRealPublisher;
 import com.costasruben.ovellanegra.tenant.ModuloInventarioGuard;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,6 +46,7 @@ import java.time.LocalDateTime;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Slf4j
 @Service
@@ -66,6 +69,7 @@ public class ComandaServiceImpl implements ComandaService {
     private final LineaAnuladaRepository lineaAnuladaRepository;
     private final OpcionesService        opciones;
     private final MenuService            menus;
+    private final EntityManager          em;
 
     @Override
     @Transactional
@@ -73,6 +77,8 @@ public class ComandaServiceImpl implements ComandaService {
         // Bloquear la mesa: dos TPV pidiendo a la vez para ella no crean dos comandas activas.
         Mesa mesa = mesaRepository.bloquear(request.getMesaId())
                 .orElseThrow(() -> new EntityNotFoundException("Mesa no encontrada: " + request.getMesaId()));
+        bloquearContados(request.getLineas().stream().flatMap(l -> Stream.concat(Stream.of(l.getPlatoId()),
+                l.getMenu() == null ? Stream.of() : l.getMenu().stream().map(CrearComandaRequest.EleccionMenu::getPlatoId))));
 
         // Una mesa tiene una comanda activa (más si se han juntado mesas): si ya existe, el pedido
         // es un "sigue" y sus líneas se añaden a la última en vez de crear una
@@ -466,6 +472,7 @@ public class ComandaServiceImpl implements ComandaService {
         Optional<Ticket> ticket = ticketRepository.findByMesaIdAndPagadoFalse(mesa.getId());
         exigirQueCubraLoCobrado(ticket, mesa, importeAnulado);
 
+        bloquearContados(Stream.concat(Stream.of(linea), platosDelMenu.stream()).map(l -> l.getPlato().getId()));
         lineaAnuladaRepository.save(LineaAnulada.builder()
                 .mesaNumero(mesa.getNumero()).comandaId(comandaId)
                 .platoId(linea.getPlato().getId()).platoNombre(linea.getPlato().getNombre())
@@ -509,6 +516,17 @@ public class ComandaServiceImpl implements ComandaService {
                 .subtract(importeAnulado);
         if (total.compareTo(ticket.get().getPagadoHastaAhora()) < 0)
             throw new RestauranteException("La cuenta quedaría por debajo de lo ya cobrado (" + ticket.get().getPagadoHastaAhora() + " €)");
+    }
+
+    /**
+     * Coge turno en los platos que llevan la cuenta de las raciones y relee cuántas quedan de verdad. Sin esto, dos TPV
+     * que tocan el mismo plato a la vez restan de la misma cifra, o MySQL corta a uno con un «Deadlock». Siempre de
+     * menor a mayor id: así dos pedidos con los mismos platos en otro orden no se esperan el uno al otro.
+     */
+    private void bloquearContados(Stream<Long> platoIds) {
+        em.flush(); // releer descarta lo que esta misma operación hubiera cambiado sin guardar
+        platoIds.distinct().sorted().forEach(id -> platoRepository.findById(id).filter(p -> p.getRacionesDisponibles() != null)
+                .ifPresent(p -> em.refresh(p, LockModeType.PESSIMISTIC_WRITE)));
     }
 
     private void devolverRaciones(Plato plato, TamanoRacion tamano, int cantidad) {

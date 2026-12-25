@@ -4,6 +4,8 @@ package com.costasruben.ovellanegra.service.impl;
 import com.costasruben.ovellanegra.dto.EntradaMercanciaRequest;
 import com.costasruben.ovellanegra.enums.TamanoRacion;
 import com.costasruben.ovellanegra.service.InventarioService;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
@@ -15,7 +17,9 @@ import com.costasruben.ovellanegra.entities.*;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Stream;
 
 @Slf4j
 @Service
@@ -26,6 +30,7 @@ public class InventarioServiceImpl implements InventarioService {
     private final ComandaRepository          comandaRepository;
     private final PlatoIngredienteRepository platoIngredienteRepository;
     private final ProveedorRepository        proveedorRepository;
+    private final EntityManager              em;
 
     @Override
     public List<Inventario> listarTodo() { return inventarioRepository.findAll(); }
@@ -70,6 +75,7 @@ public class InventarioServiceImpl implements InventarioService {
     @Override @Transactional
     public Inventario reponer(Long id, BigDecimal cantidad) {
         Inventario inv = obtenerPorId(id);
+        bloquear(Stream.of(inv));
         inv.setCantidad(inv.getCantidad().add(cantidad));
         log.info("Reposición '{}': +{} {} → total {}",
                 inv.getNombreIngrediente(), cantidad, inv.getUnidad(), inv.getCantidad());
@@ -78,7 +84,17 @@ public class InventarioServiceImpl implements InventarioService {
 
     @Override @Transactional
     public List<Inventario> entrada(List<EntradaMercanciaRequest.Entrada> lineas) {
+        bloquear(lineas.stream().map(l -> obtenerPorId(l.id())));
         return lineas.stream().map(l -> reponer(l.id(), l.cantidad())).toList();
+    }
+
+    /**
+     * Coge turno en los ingredientes y relee cuánto queda: cocina y barra pueden despachar a la vez platos que gastan lo
+     * mismo. De menor a mayor id, para que dos no se esperen el uno al otro.
+     */
+    private void bloquear(Stream<Inventario> ingredientes) {
+        em.flush(); // releer descarta lo que esta misma operación hubiera cambiado sin guardar
+        ingredientes.distinct().sorted(Comparator.comparing(Inventario::getId)).forEach(i -> em.refresh(i, LockModeType.PESSIMISTIC_WRITE));
     }
 
     private void exigirProveedor(Long id) {
@@ -108,6 +124,8 @@ public class InventarioServiceImpl implements InventarioService {
     @Override
     @Transactional
     public void descontarStock(List<LineaComanda> lineas) {
+        bloquear(lineas.stream().map(l -> l.getPlato().getId()).distinct()
+                .flatMap(id -> platoIngredienteRepository.findByPlatoIdWithIngrediente(id).stream()).map(PlatoIngrediente::getIngrediente));
         for (LineaComanda linea : lineas) {
             Long platoId = linea.getPlato().getId();
 

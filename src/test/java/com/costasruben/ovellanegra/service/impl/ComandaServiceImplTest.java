@@ -55,13 +55,15 @@ class ComandaServiceImplTest {
     @Mock private com.costasruben.ovellanegra.service.OpcionesService opciones;
     @Mock private com.costasruben.ovellanegra.service.MenuService menus;
 
+    @Mock private jakarta.persistence.EntityManager em;
+
     private ComandaServiceImpl comandaService;
 
     @BeforeEach
     void setUp() {
         comandaService = new ComandaServiceImpl(comandaRepository, mesaRepository, platoRepository,
                 lineaComandaRepository, inventarioService, moduloInventario, tiempoReal,
-                pagoLineaRepository, ticketRepository, lineaAnuladaRepository, opciones, menus);
+                pagoLineaRepository, ticketRepository, lineaAnuladaRepository, opciones, menus, em);
     }
 
     private Mesa mesa(EstadoMesa estado) {

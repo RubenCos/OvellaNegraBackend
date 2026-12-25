@@ -55,6 +55,7 @@ Paquete base: `com.costasruben.ovellanegra`.
 
 ### Bloqueos
 - Lo que toca la cuenta de una mesa (pedir, sacar la cuenta, cobrar, anular) empieza con `mesaRepository.bloquear`. Lo que numera, encadena, devuelve o cierra caja usa `restauranteRepository.bloquear`.
+- Lo que resta de una cantidad (raciones, inventario) coge turno antes de leerla: `em.refresh(x, PESSIMISTIC_WRITE)`, de menor a mayor id, como `ComandaServiceImpl.bloquearContados`. Va después de la mesa. Leer, restar y guardar sin eso no solo pierde ventas: MySQL corta a uno de los dos y el TPV ve un error interno.
 - Si hacen falta dos mesas (`CambioMesaService`), por id de menor a mayor.
 - Si hacen falta los dos, siempre en el mismo orden: **mesa y después restaurante**. Al revés hay interbloqueo.
 - MySQL trabaja en REPEATABLE READ: después de esperar un bloqueo, una lectura normal puede devolver datos viejos. Lo que dependa del último valor se lee también con `@Lock(PESSIMISTIC_WRITE)`, como `RegistroFacturacionRepository.findFirstByOrderByIdDesc`.

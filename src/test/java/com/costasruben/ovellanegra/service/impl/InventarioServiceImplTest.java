@@ -25,6 +25,8 @@ class InventarioServiceImplTest {
     @Mock private ComandaRepository comandaRepository;
     @Mock private PlatoIngredienteRepository platoIngredienteRepository;
 
+    @Mock private jakarta.persistence.EntityManager em;
+
     @InjectMocks
     private InventarioServiceImpl inventarioService;
 
