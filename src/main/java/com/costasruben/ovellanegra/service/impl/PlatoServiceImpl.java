@@ -66,6 +66,9 @@ public class PlatoServiceImpl implements PlatoService {
                 .disponible(dto.getDisponible() != null ? dto.getDisponible() : true)
                 .imagenUrl(dto.getImagenUrl())
                 .subcategoria(dto.getSubcategoria())
+                .deLaCasa(Boolean.TRUE.equals(dto.getDeLaCasa()))
+                .historia(dto.getHistoria())
+                .maridaje(dto.getMaridaje())
                 .accesoDirecto(!soloMenu && Boolean.TRUE.equals(dto.getAccesoDirecto()))
                 .sugerencia(sugerencia)
                 .sugerenciaSoloHoy(sugerencia && Boolean.TRUE.equals(dto.getSugerenciaSoloHoy()))
@@ -94,6 +97,9 @@ public class PlatoServiceImpl implements PlatoService {
         plato.setCategoria(dto.getCategoria());
         plato.setImagenUrl(dto.getImagenUrl());
         plato.setSubcategoria(dto.getSubcategoria());
+        if (dto.getDeLaCasa() != null) plato.setDeLaCasa(dto.getDeLaCasa());
+        plato.setHistoria(dto.getHistoria());
+        plato.setMaridaje(dto.getMaridaje());
         if (dto.getAccesoDirecto() != null) plato.setAccesoDirecto(dto.getAccesoDirecto());
         // Sin decir nada de «solo hoy» se respeta lo que tuviera: un cliente anterior lo reenvía sin saber que existe.
         if (dto.getSugerencia() != null && !dto.getSugerencia().equals(plato.getSugerencia()))
@@ -222,6 +228,9 @@ public class PlatoServiceImpl implements PlatoService {
         dto.setDisponible(p.getDisponible());
         dto.setImagenUrl(p.getImagenUrl());
         dto.setSubcategoria(p.getSubcategoria());
+        dto.setDeLaCasa(p.getDeLaCasa());
+        dto.setHistoria(p.getHistoria());
+        dto.setMaridaje(p.getMaridaje());
         dto.setSugerencia(p.getSugerencia());
         dto.setSugerenciaSoloHoy(p.getSugerenciaSoloHoy());
         dto.setSoloMenu(p.getSoloMenu());

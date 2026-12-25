@@ -58,6 +58,19 @@ public class Plato {
     @Column(length = 60)
     private String subcategoria;
 
+    /** Lleva el sello «De la casa» en la carta. */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private Boolean deLaCasa = false;
+
+    /** Lo que hay que saber del plato: de dónde viene, quién lo hace, cuánto tarda. */
+    @Column(length = 80)
+    private String historia;
+
+    /** Con qué va bien: «un ribeiro de la casa». */
+    @Column(length = 60)
+    private String maridaje;
+
     /**
      * Raciones que quedan hoy. Null = sin límite (control manual vía {@link #disponible}).
      * Bajan al vender y las cambia el encargado.

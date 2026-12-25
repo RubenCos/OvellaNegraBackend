@@ -566,6 +566,56 @@ class SeguridadIntegracionTest {
     }
 
     @Test
+    void cartaPropia_laCambiaElDueno_laVeElCliente_yNoSePierdeAlGuardarOtraCosa() throws Exception {
+        String url = "/api/config/marca", publica = "/api/public/" + r.getSlug() + "/marca";
+        mockMvc.perform(get(publica)).andExpect(status().isOk()).andExpect(jsonPath("$.carta").isEmpty());
+
+        String foto = "/uploads/" + r.getId() + "/portadas/casa-1234abcd.jpg";
+        String carta = "{\"secciones\":[{\"id\":\"picar\",\"nombre\":\" Para picar \",\"nota\":\"Al centro\",\"platoIds\":[3,1]},"
+                + "{\"id\":\"horno\",\"nombre\":\"Del horno\",\"nota\":\" \",\"estilo\":\"TARJETAS\",\"platoIds\":[]}],\"nombreSugerencias\":\"Hoy recomienda Pepe\","
+                + "\"casa\":{\"titulo\":\"Los de la casa\",\"texto\":\"Desde 1987.\\nHoy, sus hijos.\",\"firma\":\"Pepe\",\"fotoUrl\":\"" + foto + "\",\"horario\":\"De 13 a 16\",\"direccion\":\"Calle Real, 1\"}}";
+        mockMvc.perform(json(patch(url), entrar(camareroId, "1234"), "{\"nombre\":\"X\",\"carta\":" + carta + "}")).andExpect(status().isForbidden());
+        mockMvc.perform(json(patch(url), admin, "{\"nombre\":\"Casa Pepe\",\"carta\":" + carta + "}")).andExpect(status().isOk());
+        // Quien guarda otra cosa (el texto del cartel, o una web anterior) no la manda, y no se pierde.
+        mockMvc.perform(json(patch(url), admin, "{\"nombre\":\"Casa Pepe\",\"diseno\":{\"textoCartel\":\"Hola\"}}")).andExpect(status().isOk());
+        mockMvc.perform(get(publica)).andExpect(jsonPath("$.carta.secciones.length()").value(2))
+                .andExpect(jsonPath("$.carta.secciones[0].nombre").value("Para picar")).andExpect(jsonPath("$.carta.secciones[0].platoIds[0]").value(3))
+                .andExpect(jsonPath("$.carta.secciones[1].estilo").value("TARJETAS")).andExpect(jsonPath("$.carta.secciones[1].nota").isEmpty())
+                .andExpect(jsonPath("$.carta.nombreSugerencias").value("Hoy recomienda Pepe"))
+                .andExpect(jsonPath("$.carta.casa.texto").value("Desde 1987.\nHoy, sus hijos.")).andExpect(jsonPath("$.carta.casa.fotoUrl").value(foto));
+
+        String seccion = "{\"id\":\"a\",\"nombre\":\"A\",\"platoIds\":[]}";
+        for (String malo : java.util.List.of("\"secciones\":[{\"id\":\"a\",\"nombre\":\" \",\"platoIds\":[]}]", "\"secciones\":[{\"id\":\"a\\\"b\",\"nombre\":\"A\",\"platoIds\":[]}]",
+                "\"secciones\":[{\"id\":\"a\",\"nombre\":\"" + "a".repeat(41) + "\",\"platoIds\":[]}]", "\"secciones\":[{\"id\":\"a\",\"nombre\":\"A\"}]", "\"secciones\":[null]",
+                "\"secciones\":[{\"id\":\"a\",\"nombre\":\"A\",\"estilo\":\"OTRO\",\"platoIds\":[]}]", "\"secciones\":[" + String.join(",", java.util.Collections.nCopies(21, seccion)) + "]",
+                "\"casa\":{\"texto\":\"" + "a".repeat(601) + "\"}", "\"casa\":{\"fotoUrl\":\"https://otro.example/p.png\"}", "\"casa\":{\"fotoUrl\":\"/uploads/1/portadas/ajena.png\"}"))
+            mockMvc.perform(json(patch(url), admin, "{\"nombre\":\"Casa Pepe\",\"carta\":{" + malo + "}}")).andExpect(status().isBadRequest());
+        // Nada de lo rechazado ha tocado lo guardado. «La casa» solo con título no cuenta nada, y vacía vuelve a la de siempre.
+        mockMvc.perform(get(publica)).andExpect(jsonPath("$.carta.secciones.length()").value(2));
+        mockMvc.perform(json(patch(url), admin, "{\"nombre\":\"Casa Pepe\",\"carta\":{\"secciones\":[" + seccion + "],\"casa\":{\"titulo\":\"La casa\",\"texto\":\" \"}}}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.carta.secciones.length()").value(1)).andExpect(jsonPath("$.carta.casa").isEmpty());
+        mockMvc.perform(json(patch(url), admin, "{\"nombre\":\"Casa Pepe\",\"carta\":{\"secciones\":[]}}")).andExpect(status().isOk()).andExpect(jsonPath("$.carta").isEmpty());
+        r = restauranteRepository.findById(r.getId()).orElseThrow();
+    }
+
+    @Test
+    void platos_loQueLosHaceDeLaCasa_loVeElCliente_yNoSeAlarga() throws Exception {
+        String plato = "{\"nombre\":\"Codillo\",\"precio\":19.5,\"categoria\":\"SEGUNDO\"";
+        String id = leer(mockMvc.perform(json(post("/api/carta"), admin, plato + ",\"deLaCasa\":true,\"historia\":\"Cuatro horas de horno\",\"maridaje\":\"un mencía\"}"))
+                .andExpect(status().isCreated()).andReturn(), "$.id");
+        mockMvc.perform(get("/api/public/" + r.getSlug() + "/carta")).andExpect(jsonPath("$[?(@.id == " + id + ")].deLaCasa").value(true))
+                .andExpect(jsonPath("$[?(@.id == " + id + ")].historia").value("Cuatro horas de horno")).andExpect(jsonPath("$[?(@.id == " + id + ")].maridaje").value("un mencía"));
+        // Sin decir nada del sello se respeta; los textos vacíos se quitan.
+        mockMvc.perform(json(put("/api/carta/" + id), admin, plato + "}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.deLaCasa").value(true)).andExpect(jsonPath("$.historia").isEmpty());
+        mockMvc.perform(json(put("/api/carta/" + id), admin, plato + ",\"deLaCasa\":false}")).andExpect(jsonPath("$.deLaCasa").value(false));
+        for (String malo : java.util.List.of("\"historia\":\"" + "a".repeat(81) + "\"", "\"maridaje\":\"" + "a".repeat(61) + "\""))
+            mockMvc.perform(json(put("/api/carta/" + id), admin, plato + "," + malo + "}")).andExpect(status().isBadRequest());
+        // Otro plato, sin nada de esto, no lleva el sello.
+        mockMvc.perform(json(post("/api/carta"), admin, "{\"nombre\":\"Agua\",\"precio\":1.8,\"categoria\":\"BEBIDA\"}")).andExpect(jsonPath("$.deLaCasa").value(false));
+    }
+
+    @Test
     void mesas_lasPoneYLasMueveSoloElDueno_yLaSalaSigueConLoSuyo() throws Exception {
         String camarero = entrar(camareroId, "1234"), estado = "/api/mesas/" + mesaId + "/estado", posicion = "/api/mesas/" + mesaId + "/posicion";
         mockMvc.perform(json(post("/api/mesas"), camarero, "{\"numero\":77,\"capacidad\":4}")).andExpect(status().isForbidden());

@@ -69,6 +69,10 @@ public class Restaurante {
     @Embedded
     private Diseno diseno;
 
+    /** Las secciones de la carta y «La casa», en JSON (CartaPropiaDto). Null en quien usa las de siempre. */
+    @Column(columnDefinition = "TEXT")
+    private String cartaPropia;
+
     /** El último día para el que se preparó la carta (JornadaService). Null hasta la primera vez. */
     private LocalDate jornada;
 
@@ -140,6 +144,8 @@ public class Restaurante {
     /** Null en quien no ha elegido nada: Hibernate no crea el objeto si todas sus columnas están vacías. */
     public Diseno getDiseno() { return diseno == null ? Diseno.INICIAL : diseno; }
     public void setDiseno(Diseno diseno) { this.diseno = diseno; }
+    public String getCartaPropia() { return cartaPropia; }
+    public void setCartaPropia(String cartaPropia) { this.cartaPropia = cartaPropia; }
     public LocalDate getJornada() { return jornada; }
     public void setJornada(LocalDate jornada) { this.jornada = jornada; }
     public void cambiarPin(String pinHash) { this.pinHash = pinHash; }

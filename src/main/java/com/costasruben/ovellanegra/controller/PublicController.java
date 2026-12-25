@@ -33,7 +33,7 @@ public class PublicController {
         this.pedidos = pedidos;
     }
 
-    /** Nombre, logo, color y diseño del local, para pintar la carta. */
+    /** Nombre, logo, color y diseño del local, sus secciones y su historia, para pintar la carta. */
     @GetMapping("/marca")
     public MarcaDto marca() {
         return marcaService.obtener();

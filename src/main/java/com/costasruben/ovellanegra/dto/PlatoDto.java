@@ -3,6 +3,7 @@ package com.costasruben.ovellanegra.dto;
 import com.costasruben.ovellanegra.enums.Alergeno;
 import com.costasruben.ovellanegra.enums.CategoriaPlato;
 import com.costasruben.ovellanegra.enums.Responsable;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -18,6 +19,11 @@ public class PlatoDto {
     private Boolean disponible;
     private String imagenUrl;
     private String subcategoria;
+    private Boolean deLaCasa;          // lleva el sello «De la casa» en la carta
+    @Size(max = 80)
+    private String historia;           // de dónde viene, quién lo hace, cuánto tarda
+    @Size(max = 60)
+    private String maridaje;           // con qué va bien
     private Boolean sugerencia;        // del día: sale destacado sin dejar su categoría
     private Boolean sugerenciaSoloHoy; // se quita sola al acabar el día
     private Boolean soloMenu;          // solo dentro de un menú del día: no se enseña ni se pide suelto

@@ -4,6 +4,7 @@ package com.costasruben.ovellanegra.controller;
 import com.costasruben.ovellanegra.dto.PlatoDto;
 import com.costasruben.ovellanegra.enums.CategoriaPlato;
 import com.costasruben.ovellanegra.service.PlatoService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -45,13 +46,13 @@ public class CartaController {
 
     /** POST /api/carta — crear plato. Cambiar la carta: ADMIN y ENCARGADO; borrar, solo ADMIN. */
     @PostMapping
-    public ResponseEntity<PlatoDto> crear(@RequestBody PlatoDto dto) {
+    public ResponseEntity<PlatoDto> crear(@Valid @RequestBody PlatoDto dto) {
         return ResponseEntity.status(HttpStatus.CREATED).body(platoService.crear(dto));
     }
 
     /** PUT /api/carta/{id} */
     @PutMapping("/{id}")
-    public PlatoDto actualizar(@PathVariable Long id, @RequestBody PlatoDto dto) {
+    public PlatoDto actualizar(@PathVariable Long id, @Valid @RequestBody PlatoDto dto) {
         return platoService.actualizar(id, dto);
     }
 
