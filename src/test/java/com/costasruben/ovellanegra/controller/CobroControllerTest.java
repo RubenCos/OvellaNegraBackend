@@ -230,7 +230,7 @@ class CobroControllerTest {
     @Test
     void devolucion_conMetodoValido_devuelve201ConLaRectificativa() throws Exception {
         when(devolucionService.devolver(eq(5L), any())).thenReturn(new com.costasruben.ovellanegra.dto.FacturaDto(9L,
-                "TPV1R-000001", "R5", java.time.LocalDate.of(2026, 12, 21), 1, new BigDecimal("-10.00"),
+                "TPV1R-000001", "R5", java.time.LocalDate.of(2026, 12, 21), null, 1, new BigDecimal("-10.00"),
                 new BigDecimal("10.00"), new BigDecimal("-11.00"), "EFECTIVO", "TPV1-000004", null, null, null, null,
                 null, null, null, List.of(), List.of()));
         mockMvc.perform(post("/api/cobro/tickets/5/devolucion").contentType(MediaType.APPLICATION_JSON)

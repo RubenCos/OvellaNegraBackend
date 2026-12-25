@@ -152,7 +152,8 @@ class CobroEnServicioIntegracionTest {
     void laFacturaRepetida_quedaRegistradaYAnulada_yLaCajaNoCambia() throws Exception {
         pedir(caldo);
         cobrar("6.00", "");
-        String repetido = "{\"mesaNumero\":2,\"importe\":6.00,\"metodoPago\":\"EFECTIVO\",\"numeroTicket\":8,\"fechaHoraCliente\":\"" + LocalDateTime.now().minusMinutes(5) + "\"}";
+        LocalDateTime cobrada = LocalDateTime.now().minusMinutes(5).withNano(0);
+        String repetido = "{\"mesaNumero\":2,\"importe\":6.00,\"metodoPago\":\"EFECTIVO\",\"numeroTicket\":8,\"fechaHoraCliente\":\"" + cobrada + "\"}";
         pide(HttpMethod.POST, "/api/cobro/tickets/repetido", camarero, repetido).andExpect(status().isForbidden());
         pide(HttpMethod.POST, "/api/cobro/tickets/repetido", encargada, repetido).andExpect(status().isNoContent());
         pide(HttpMethod.POST, "/api/cobro/tickets/repetido", encargada, repetido).andExpect(status().isNoContent()); // si se perdió la respuesta
@@ -161,6 +162,9 @@ class CobroEnServicioIntegracionTest {
         assertThat(dos).extracting(Ticket::getNumeroCompleto).containsExactlyInAnyOrder("TPV1-000001", "TPV1-000008");
         Ticket anulada = dos.stream().filter(t -> t.getNumero() == 8).findFirst().orElseThrow();
         assertThat(anulada.getFechaAnulacion()).isNotNull();
+        // La hora es la del cobro en el TPV, no la de cuando llegó.
+        String detalle = pide(HttpMethod.GET, "/api/cobro/tickets/" + anulada.getId(), encargada, null).andReturn().getResponse().getContentAsString();
+        assertThat(LocalDateTime.parse(JsonPath.read(detalle, "$.hora"))).isEqualTo(cobrada);
         assertThat(anulada.getTotalConIva()).isEqualByComparingTo("6.00");
         assertThat(en(() -> registros.findAll().stream().map(RegistroFacturacion::getOperacion).toList()))
                 .containsExactly(OperacionRegistro.ALTA, OperacionRegistro.ALTA, OperacionRegistro.ANULACION);

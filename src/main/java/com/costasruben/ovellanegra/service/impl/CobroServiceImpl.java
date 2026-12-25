@@ -19,6 +19,7 @@ import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -89,7 +90,7 @@ public class CobroServiceImpl implements CobroService {
     }
 
     @Override
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public TicketDto pagar(PagarTicketRequest request) {
         Mesa mesa = bloquearMesaPorNumero(request.getMesaNumero());
 
@@ -224,7 +225,7 @@ public class CobroServiceImpl implements CobroService {
     }
 
     @Override
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public TicketDto cerrarSinCobro(Integer mesaNumero, Long numeroTicket) {
         Mesa mesa = bloquearMesaPorNumero(mesaNumero);
         Ticket ticket = ticketPendiente(mesa);

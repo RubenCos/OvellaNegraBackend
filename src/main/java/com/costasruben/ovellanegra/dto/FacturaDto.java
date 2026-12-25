@@ -10,11 +10,12 @@ import java.util.List;
  * rectificativa (R5 o R1, importes en negativo).
  * En la lista del día van sin {@code lineas} ni {@code rectificativas}.
  *
+ * @param hora          cuándo se cobró de verdad, también si fue sin conexión; sin cobro propio (un canje), cuándo se hizo
  * @param sustituye     en una F3, el número de la simplificada a la que sustituye
  * @param sustituidaPor en una simplificada canjeada, el número de la completa que vale en su lugar
  */
 public record FacturaDto(Long id, String numeroCompleto, String tipoFactura, LocalDate fechaExpedicion,
-                         Integer mesaNumero, BigDecimal subtotal, BigDecimal ivaPorc, BigDecimal totalConIva,
+                         LocalDateTime hora, Integer mesaNumero, BigDecimal subtotal, BigDecimal ivaPorc, BigDecimal totalConIva,
                          String metodoPago, String rectifica, LocalDate rectificaFecha,
                          ClienteDto cliente, String sustituye, String sustituidaPor,
                          LocalDateTime fechaAnulacion, String motivoAnulacion, String motivoDevolucion,

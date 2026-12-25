@@ -14,6 +14,7 @@ import com.costasruben.ovellanegra.verifactu.Nif;
 import com.costasruben.ovellanegra.verifactu.VerifactuService;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -74,7 +75,7 @@ public class FacturaCompletaService {
     }
 
     /** Canjea una simplificada ya cobrada por una completa (F3) a nombre del cliente. La caja no cambia. */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public FacturaDto emitir(Long ticketId, ClienteDto cliente) {
         restaurantes.bloquear(TenantContext.requerido());
         Ticket simplificada = facturas.factura(ticketId);
@@ -89,7 +90,7 @@ public class FacturaCompletaService {
      * Una completa con los datos del cliente mal se anula y se emite otra igual con los buenos,
      * que es lo que pide la AEAT para los datos de identificación. La caja no cambia.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public FacturaDto corregirCliente(Long ticketId, ClienteDto cliente) {
         restaurantes.bloquear(TenantContext.requerido());
         Ticket completa = facturas.factura(ticketId);
@@ -106,7 +107,7 @@ public class FacturaCompletaService {
      * Anula la factura de una operación que no existió (una prueba, un cobro duplicado). Si es la que se
      * cobró, el dinero sale de la caja; si es el canje de una simplificada, vuelve a valer la simplificada.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public FacturaDto anular(Long ticketId, AnularFacturaRequest req) {
         restaurantes.bloquear(TenantContext.requerido());
         Ticket t = facturas.factura(ticketId);
@@ -125,7 +126,7 @@ public class FacturaCompletaService {
      * La factura que un TPV imprimió sin conexión por una mesa que otro ya había cobrado. El cliente la tiene en la mano:
      * se registra con su número y se anula, para que exista y no falte en la serie. El dinero entra y sale de la caja.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void anularRepetida(CobroRepetidoRequest req) {
         restaurantes.bloquear(TenantContext.requerido());
         if (tickets.existsBySerieAndNumero(NumeracionTicketService.serieActual(), req.numeroTicket())) return; // ya está hecho
@@ -143,7 +144,9 @@ public class FacturaCompletaService {
         tickets.save(t);
         verifactu.registrar(t);
         marcarAnulada(t, "Cobrada dos veces: otro TPV ya había cobrado la mesa");
-        t.getPagos().add(DevolucionService.pago(t, importe, req.metodoPago()));
+        Pago cobro = DevolucionService.pago(t, importe, req.metodoPago());
+        cobro.setFechaCliente(cobrada);
+        t.getPagos().add(cobro);
         t.getPagos().add(DevolucionService.pago(t, importe.negate(), req.metodoPago()));
     }
 

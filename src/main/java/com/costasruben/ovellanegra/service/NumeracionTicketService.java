@@ -14,6 +14,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
+ * Quien llame aquí va en {@code READ_COMMITTED}. Con el nivel por defecto de MySQL, buscar bloqueando algo que aún no
+ * existe bloquea también el hueco: dos restaurantes que estrenan serie o cadena de Verifactu a la vez se cortan el cobro.
+ * <p>
  * Numeración correlativa de tickets, una serie por dispositivo (TPV1, TPV2...) y
  * WEB para lo cobrado sin dispositivo. Al tener cada TPV su propia serie, dos
  * dispositivos sin conexión nunca generan el mismo número. Un local que comparte NIF con

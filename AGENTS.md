@@ -58,7 +58,8 @@ Paquete base: `com.costasruben.ovellanegra`.
 - Lo que resta de una cantidad (raciones, inventario) coge turno antes de leerla: `em.refresh(x, PESSIMISTIC_WRITE)`, de menor a mayor id, como `ComandaServiceImpl.bloquearContados`. Va después de la mesa. Leer, restar y guardar sin eso no solo pierde ventas: MySQL corta a uno de los dos y el TPV ve un error interno.
 - Si hacen falta dos mesas (`CambioMesaService`), por id de menor a mayor.
 - Si hacen falta los dos, siempre en el mismo orden: **mesa y después restaurante**. Al revés hay interbloqueo.
-- MySQL trabaja en REPEATABLE READ: después de esperar un bloqueo, una lectura normal puede devolver datos viejos. Lo que dependa del último valor se lee también con `@Lock(PESSIMISTIC_WRITE)`, como `RegistroFacturacionRepository.findFirstByOrderByIdDesc`.
+- Lo que numera o encadena facturas va en `@Transactional(isolation = Isolation.READ_COMMITTED)`. Con el nivel por defecto, buscar bloqueando algo que aún no existe bloquea también el hueco, y dos **restaurantes distintos** que estrenan serie a la vez se cortan el cobro.
+- Lo demás en MySQL trabaja en REPEATABLE READ: después de esperar un bloqueo, una lectura normal puede devolver datos viejos. Lo que dependa del último valor se lee también con `@Lock(PESSIMISTIC_WRITE)`, como `RegistroFacturacionRepository.findFirstByOrderByIdDesc`.
 - No hagas llamadas HTTP dentro de una transacción. `VerifactuEnvio.enviar` muestra cómo separarlas.
 
 ### Dinero y facturas

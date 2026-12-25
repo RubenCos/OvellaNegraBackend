@@ -12,6 +12,7 @@ import com.costasruben.ovellanegra.tenant.TenantContext;
 import com.costasruben.ovellanegra.verifactu.VerifactuService;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -30,16 +31,18 @@ import java.util.stream.Collectors;
 public class DevolucionService {
 
     private final TicketRepository tickets;
+    private final PagoRepository pagos;
     private final PagoLineaRepository pagoLineas;
     private final LineaDevueltaRepository devueltas;
     private final RestauranteRepository restaurantes;
     private final NumeracionTicketService numeracion;
     private final VerifactuService verifactu;
 
-    public DevolucionService(TicketRepository tickets, PagoLineaRepository pagoLineas,
+    public DevolucionService(TicketRepository tickets, PagoRepository pagos, PagoLineaRepository pagoLineas,
                              LineaDevueltaRepository devueltas, RestauranteRepository restaurantes,
                              NumeracionTicketService numeracion, VerifactuService verifactu) {
         this.tickets = tickets;
+        this.pagos = pagos;
         this.pagoLineas = pagoLineas;
         this.devueltas = devueltas;
         this.restaurantes = restaurantes;
@@ -57,7 +60,7 @@ public class DevolucionService {
         return detalle(factura(ticketId));
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public FacturaDto devolver(Long ticketId, DevolucionRequest req) {
         // Una devolución a la vez por restaurante: dos no pueden devolver las mismas unidades.
         restaurantes.bloquear(TenantContext.requerido());
@@ -189,7 +192,7 @@ public class DevolucionService {
             porId.forEach((id, l) -> lineas.add(linea(l, cobradas.get(id), devuelto.getOrDefault(id, 0))));
             rectificativas = resumenes(tickets.findByTicketRectificadoIdOrderByIdAsc(t.getId()));
         }
-        return dto(t, sustitutas(List.of(t)).get(t.getId()), lineas, rectificativas);
+        return dto(t, horas(List.of(t)), sustitutas(List.of(t)).get(t.getId()), lineas, rectificativas);
     }
 
     private static FacturaDto.LineaFactura linea(LineaComanda l, int cantidad, int devueltas) {
@@ -199,13 +202,20 @@ public class DevolucionService {
 
     private List<FacturaDto> resumenes(List<Ticket> ts) {
         Map<Long, String> sustitutas = sustitutas(ts);
-        return ts.stream().map(t -> dto(t, sustitutas.get(t.getId()), null, null)).toList();
+        Map<Long, LocalDateTime> horas = horas(ts);
+        return ts.stream().map(t -> dto(t, horas, sustitutas.get(t.getId()), null, null)).toList();
     }
 
-    private static FacturaDto dto(Ticket t, String sustituidaPor, List<FacturaDto.LineaFactura> lineas, List<FacturaDto> rectificativas) {
+    private Map<Long, LocalDateTime> horas(List<Ticket> ts) {
+        if (ts.isEmpty()) return Map.of();
+        return pagos.cobradas(ts.stream().map(Ticket::getId).toList()).stream()
+                .collect(Collectors.toMap(f -> (Long) f[0], f -> (LocalDateTime) f[1]));
+    }
+
+    private static FacturaDto dto(Ticket t, Map<Long, LocalDateTime> horas, String sustituidaPor, List<FacturaDto.LineaFactura> lineas, List<FacturaDto> rectificativas) {
         Ticket o = t.getTicketRectificado();
         return new FacturaDto(t.getId(), t.getNumeroCompleto(), t.getTipoFactura() == null ? "F2" : t.getTipoFactura(),
-                VerifactuService.fechaExpedicion(t), t.getMesa().getNumero(), t.getSubtotal(), t.getIvaPorc(),
+                VerifactuService.fechaExpedicion(t), horas.getOrDefault(t.getId(), t.getFechaEmision()), t.getMesa().getNumero(), t.getSubtotal(), t.getIvaPorc(),
                 t.getTotalConIva(), t.getMetodoPago(), o == null ? null : o.getNumeroCompleto(),
                 o == null ? null : VerifactuService.fechaExpedicion(o),
                 ClienteDto.of(t.getCliente()), "F3".equals(t.getTipoFactura()) ? t.venta().getNumeroCompleto() : null,
