@@ -236,6 +236,19 @@ class PedidosYBarraIntegracionTest {
     }
 
     @Test
+    void elMismoTpvPideSuBarraVariasVecesALaVez_unaSolaMesa() throws Exception {
+        try (var hilos = java.util.concurrent.Executors.newFixedThreadPool(4)) {
+            var salida = new java.util.concurrent.CountDownLatch(1);
+            List<java.util.concurrent.Future<Long>> respuestas = new java.util.ArrayList<>();
+            for (int i = 0; i < 4; i++) respuestas.add(hilos.submit(() -> { salida.await(); return barra(); }));
+            salida.countDown();
+            java.util.Set<Long> ids = new java.util.HashSet<>();
+            for (var f : respuestas) ids.add(f.get(30, java.util.concurrent.TimeUnit.SECONDS));
+            assertThat(ids).hasSize(1);
+        }
+    }
+
+    @Test
     void ventaRapida_loDeBarraSale_yLoDeCocinaSigueEnSuPantallaHastaRecogerlo() throws Exception {
         long barra = barra();
         assertThat(barra()).isEqualTo(barra);

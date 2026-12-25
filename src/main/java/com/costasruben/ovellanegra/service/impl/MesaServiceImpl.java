@@ -7,11 +7,13 @@ import com.costasruben.ovellanegra.dto.MesaQrDto;
 import com.costasruben.ovellanegra.entities.Mesa;
 import com.costasruben.ovellanegra.enums.EstadoMesa;
 import com.costasruben.ovellanegra.repository.MesaRepository;
+import com.costasruben.ovellanegra.repository.RestauranteRepository;
 import com.costasruben.ovellanegra.repository.ZonaRepository;
 import com.costasruben.ovellanegra.enums.FormaMesa;
 import com.costasruben.ovellanegra.security.Sesion;
 import com.costasruben.ovellanegra.service.MesaService;
 import com.costasruben.ovellanegra.service.TiempoRealPublisher;
+import com.costasruben.ovellanegra.tenant.TenantContext;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -26,6 +28,7 @@ public class MesaServiceImpl implements MesaService {
 
     private final MesaRepository mesaRepository;
     private final ZonaRepository zonaRepository;
+    private final RestauranteRepository restauranteRepository;
     private final TiempoRealPublisher tiempoReal;
 
     @Override
@@ -82,6 +85,8 @@ public class MesaServiceImpl implements MesaService {
     @Transactional
     public MesaDto barra() {
         // Una por dispositivo (TPV2 → 9002): dos ventas rápidas a la vez en TPV distintos no se mezclan.
+        // El bloqueo va antes de mirar: si el TPV la pide dos veces a la vez, la segunda encuentra la que creó la primera.
+        restauranteRepository.bloquear(TenantContext.requerido());
         String serie = Sesion.actual().map(Sesion::serie).orElse(null);
         int numero = Mesa.PRIMERA_BARRA + (serie == null ? 0 : Integer.parseInt(serie.replaceAll("\\D", "")));
         return toDto(mesaRepository.findByNumero(numero).orElseGet(() -> mesaRepository.save(
