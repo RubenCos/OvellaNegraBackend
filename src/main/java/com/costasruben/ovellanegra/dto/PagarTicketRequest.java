@@ -55,6 +55,12 @@ public class PagarTicketRequest {
     private LocalDateTime fechaHoraCliente;
 
     /**
+     * En el cobro que liquida la cuenta: lo que falta por salir sigue en cocina hasta que se recoja, con la mesa ya libre.
+     * Sin decir nada se da por servido. En la barra es siempre así.
+     */
+    private Boolean sigueEnCocina;
+
+    /**
      * Datos del cliente para una factura completa en vez de la simplificada. Solo en el cobro que
      * liquida la cuenta; la numera el servidor, así que {@code numeroTicket} no se usa.
      */

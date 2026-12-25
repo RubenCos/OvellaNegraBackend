@@ -33,7 +33,7 @@ class StompTenantInterceptorTest {
     private final JwtService jwt = mock(JwtService.class);
     private final RestauranteRepository repo = mock(RestauranteRepository.class);
     private final EstadoAccesoCache estado = mock(EstadoAccesoCache.class);
-    private final StompTenantInterceptor interceptor = new StompTenantInterceptor(jwt, repo, estado);
+    private final StompTenantInterceptor interceptor = new StompTenantInterceptor(jwt, repo, estado, new DispositivosCaidos());
 
     @BeforeEach
     void todoActivo() {

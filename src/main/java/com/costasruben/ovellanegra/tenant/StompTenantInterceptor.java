@@ -40,12 +40,14 @@ public class StompTenantInterceptor implements ExecutorChannelInterceptor {
     private final JwtService jwtService;
     private final RestauranteRepository restauranteRepository;
     private final EstadoAccesoCache estadoAcceso;
+    private final DispositivosCaidos caidos;
 
     public StompTenantInterceptor(JwtService jwtService, RestauranteRepository restauranteRepository,
-                                  EstadoAccesoCache estadoAcceso) {
+                                  EstadoAccesoCache estadoAcceso, DispositivosCaidos caidos) {
         this.jwtService = jwtService;
         this.restauranteRepository = restauranteRepository;
         this.estadoAcceso = estadoAcceso;
+        this.caidos = caidos;
     }
 
     @Override
@@ -96,6 +98,10 @@ public class StompTenantInterceptor implements ExecutorChannelInterceptor {
                 throw new MessagingException("Dispositivo revocado");
             sesion.put(ATTR_RID, token.restauranteId());
             sesion.put(ATTR_PUBLICA, false);
+            if (token.dispositivoId() != null) {
+                sesion.put(DispositivosCaidos.ATTR_DISPOSITIVO, token.dispositivoId());
+                caidos.conecta(token.dispositivoId(), acc.getSessionId());
+            }
         } else if (slug != null) {
             Long rid = restauranteRepository.findBySlugAndActivoTrue(slug)
                     .map(r -> r.getId())

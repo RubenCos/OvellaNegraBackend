@@ -33,7 +33,7 @@ public interface ComandaService {
      * ENTREGADO. Distinto de cambiarEstado(ENTREGADO), que solo significa
      * "servida en mesa" y no implica que se haya cobrado.
      */
-    ComandaDto marcarPagada(Long comandaId);
+    ComandaDto marcarPagada(Long comandaId, boolean sigueEnCocina);
 
     /**
      * Cierra una venta rápida al cobrarla: lo de barra se da por servido y lo de cocina sigue en su pantalla hasta

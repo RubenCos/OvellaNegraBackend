@@ -1,5 +1,7 @@
 package com.costasruben.ovellanegra.service.impl;
 
+import com.costasruben.ovellanegra.enums.TipoDispositivo;
+import com.costasruben.ovellanegra.enums.Responsable;
 import com.costasruben.ovellanegra.dto.*;
 import com.costasruben.ovellanegra.entities.*;
 import com.costasruben.ovellanegra.enums.EstadoMesa;
@@ -23,6 +25,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -46,6 +49,7 @@ public class CobroServiceImpl implements CobroService {
     private final TiempoRealPublisher tiempoReal;
     private final VerifactuService verifactu;
     private final FacturaCompletaService facturasCompletas;
+    private final DispositivoRepository dispositivos;
 
     @Override
     @Transactional
@@ -91,7 +95,7 @@ public class CobroServiceImpl implements CobroService {
 
         Ticket ticket = ticketRepository.findByMesaIdAndPagadoFalse(mesa.getId())
                 .orElseThrow(() -> new RestauranteException(
-                        "No hay ticket pendiente para la mesa: " + request.getMesaNumero()));
+                        "La mesa " + request.getMesaNumero() + " no tiene nada por cobrar: ya la han cobrado."));
 
         // Recalcula por si se añadieron comandas después de emitir el ticket
         // (ej. una ronda extra mientras la mesa espera cobro).
@@ -138,7 +142,8 @@ public class CobroServiceImpl implements CobroService {
         BigDecimal saldo = ticket.getTotalConIva().subtract(nuevoPagado).setScale(2, RoundingMode.HALF_UP);
         boolean liquidado = saldo.compareTo(BigDecimal.ZERO) <= 0;
         if (liquidado) {
-            liquidar(ticket, pago, mesa, request.getCliente(), request.getNumeroTicket(), pago.getFechaCliente(), pago.getFechaCliente() != null);
+            liquidar(ticket, pago, mesa, request.getCliente(), request.getNumeroTicket(), pago.getFechaCliente(), pago.getFechaCliente() != null,
+                    Boolean.TRUE.equals(request.getSigueEnCocina()));
         } else {
             if (request.getCliente() != null)
                 throw new RestauranteException("Los datos del cliente van en el cobro que liquida la cuenta.");
@@ -158,9 +163,10 @@ public class CobroServiceImpl implements CobroService {
      *
      * @param cobradaEl si se liquidó sin conexión, cuándo
      * @param yaCobrada el dinero ya está cobrado: no se puede rechazar por el importe
+     * @param sigueEnCocina lo que falta por salir se queda en cocina y en barra, aunque la mesa quede libre
      */
     private void liquidar(Ticket ticket, Pago ultimo, Mesa mesa, ClienteDto cliente, Long numeroTicket,
-                          LocalDateTime cobradaEl, boolean yaCobrada) {
+                          LocalDateTime cobradaEl, boolean yaCobrada, boolean sigueEnCocina) {
         asignarLineasPendientes(ultimo, mesa.getId());
         ticket.setPagado(true);
         ticket.setPagadoHastaAhora(ticket.getTotalConIva());
@@ -168,7 +174,7 @@ public class CobroServiceImpl implements CobroService {
         facturasCompletas.alCobrar(ticket, cliente, yaCobrada);
         numeracion.asignar(ticket, numeroTicket); // la simplificada; una completa ya lleva número
         verifactu.registrar(ticket);
-        cerrarComandasDeLaMesa(mesa, cobradaEl != null);
+        cerrarComandasDeLaMesa(mesa, cobradaEl != null, sigueEnCocina);
     }
 
     @Override
@@ -231,12 +237,12 @@ public class CobroServiceImpl implements CobroService {
         if (ticket.getPagos().isEmpty()) {
             // Todo invitado: no hay venta, así que tampoco factura. Queda apuntado en las líneas.
             TicketDto dto = toDto(ticket, mesa);
-            cerrarComandasDeLaMesa(mesa, false);
+            cerrarComandasDeLaMesa(mesa, false, false);
             ticketRepository.delete(ticket);
             dto.setPagado(true);
             return dto;
         }
-        liquidar(ticket, ticket.getPagos().getLast(), mesa, null, numeroTicket, null, true);
+        liquidar(ticket, ticket.getPagos().getLast(), mesa, null, numeroTicket, null, true, false);
         return toDto(ticketRepository.save(ticket), mesa);
     }
 
@@ -354,7 +360,7 @@ public class CobroServiceImpl implements CobroService {
                 .map(t -> new CobroAbiertoDto(t.getMesa().getId(), t.getPagadoHastaAhora())).toList();
     }
 
-    private void cerrarComandasDeLaMesa(Mesa mesa, boolean yaServida) {
+    private void cerrarComandasDeLaMesa(Mesa mesa, boolean yaServida, boolean sigueEnCocina) {
         // Se marca cada comanda vía ComandaService (en vez de guardarla
         // directamente) para que difunda el cambio por WebSocket a
         // /topic/cocina; si no, la pantalla de cocina no se entera del cobro
@@ -364,7 +370,7 @@ public class CobroServiceImpl implements CobroService {
             // Un TPV que pone claves dice aparte qué se ha servido; con uno anterior, lo cobrado sin conexión ya salió.
             boolean llevaLaCuenta = c.getLineas().stream().anyMatch(l -> l.getClave() != null);
             if (mesa.esBarra()) comandaService.cerrarVentaRapida(c.getId(), yaServida && !llevaLaCuenta);
-            else comandaService.marcarPagada(c.getId());
+            else comandaService.marcarPagada(c.getId(), sigueEnCocina);
         });
 
         mesa.setEstado(EstadoMesa.LIBRE);
@@ -373,6 +379,16 @@ public class CobroServiceImpl implements CobroService {
     }
 
     private TicketDto generarTicketParaMesa(Mesa mesa) {
+        // Un TPV que vuelve de un corte puede pedir la cuenta de una mesa que otro ya cobró: no hay cuenta que abrir.
+        if (comandaRepository.findComandasActivasPorMesa(mesa.getId()).isEmpty()) {
+            ticketRepository.findByMesaIdAndPagadoFalse(mesa.getId()).filter(t -> t.getPagos().isEmpty()).ifPresent(ticketRepository::delete);
+            if (mesa.getEstado() != EstadoMesa.LIBRE) {
+                mesa.setEstado(EstadoMesa.LIBRE);
+                tiempoReal.mesa(mesa);
+            }
+            BigDecimal cero = BigDecimal.ZERO.setScale(2, RoundingMode.UNNECESSARY);
+            return toDto(Ticket.builder().mesa(mesa).subtotal(cero).totalConIva(cero).build(), mesa);
+        }
         return ticketRepository.findByMesaIdAndPagadoFalse(mesa.getId())
                 .map(t -> {
                     // Ticket ya emitido: refresca el total por si se añadieron
@@ -452,6 +468,8 @@ public class CobroServiceImpl implements CobroService {
         dto.setNumeroCompleto(t.getNumeroCompleto());
         dto.setFechaExpedicion(t.getFechaExpedicion());
         dto.setLineas(mapLineas(t, mesa));
+        dto.setPantallas(Arrays.stream(Responsable.values())
+                .filter(r -> dispositivos.existsByTipoAndActivoTrue(TipoDispositivo.valueOf(r.name()))).toList());
         return dto;
     }
 

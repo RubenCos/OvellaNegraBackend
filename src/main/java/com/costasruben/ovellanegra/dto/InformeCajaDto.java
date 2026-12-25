@@ -41,6 +41,8 @@ public class InformeCajaDto {
     private List<IvaDto> ivas;
     private List<VentasEmpleadoDto> porEmpleado;
     private List<MesaAbiertaDto> mesasAbiertas;
+    /** Solo en la caja abierta: otros TPV sin conexión, que pueden tener cobros sin subir. */
+    private List<DispositivoCaidoDto> sinConexion;
     /** Número que llevará el Z al cerrar este periodo. */
     private Long proximoZ;
     /** True si el informe va recortado por arqueo ciego. */

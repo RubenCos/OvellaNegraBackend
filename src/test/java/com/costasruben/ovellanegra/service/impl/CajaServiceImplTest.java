@@ -44,6 +44,9 @@ class CajaServiceImplTest {
     @Mock private LineaComandaRepository lineaComandaRepository;
     @Mock private RestauranteRepository restauranteRepository;
 
+    @Mock private com.costasruben.ovellanegra.repository.DispositivoRepository dispositivos;
+    @Mock private com.costasruben.ovellanegra.tenant.DispositivosCaidos caidos;
+
     private CajaServiceImpl cajaService;
     private final Restaurante restaurante = new Restaurante("R", "r", "R", "hash", false);
     private List<Pago> pagos = new ArrayList<>();
@@ -53,7 +56,7 @@ class CajaServiceImplTest {
     @BeforeEach
     void preparar() {
         cajaService = new CajaServiceImpl(pagoRepository, cierreCajaRepository, movimientoRepository,
-                mesaRepository, lineaComandaRepository, restauranteRepository, JsonMapper.builder().build());
+                mesaRepository, lineaComandaRepository, restauranteRepository, JsonMapper.builder().build(), dispositivos, caidos);
         TenantContext.set(1L);
         when(restauranteRepository.findById(1L)).thenReturn(Optional.of(restaurante));
         when(restauranteRepository.bloquear(1L)).thenReturn(Optional.of(restaurante));
@@ -309,5 +312,24 @@ class CajaServiceImplTest {
         MovimientoCajaDto m = cajaService.registrarMovimiento(
                 new MovimientoCajaRequest(TipoMovimiento.ENTRADA, new BigDecimal("50"), "Cambio"));
         assertThat(m.empleado()).isEqualTo("Administración");
+    }
+
+    private static com.costasruben.ovellanegra.entities.Dispositivo equipo(long id, String nombre, com.costasruben.ovellanegra.enums.TipoDispositivo tipo) {
+        var d = new com.costasruben.ovellanegra.entities.Dispositivo(nombre, tipo, nombre);
+        org.springframework.test.util.ReflectionTestUtils.setField(d, "id", id);
+        return d;
+    }
+
+    @Test
+    void laCajaAbierta_avisaDeOtroTpvSinConexion_peroNoDeLaCocinaNiDeLosCaidosDeAntes() {
+        LocalDateTime ahora = LocalDateTime.now();
+        CierreCaja anterior = new CierreCaja();
+        anterior.setFechaFin(ahora.minusHours(3));
+        when(cierreCajaRepository.findTopByOrderByFechaFinDesc()).thenReturn(Optional.of(anterior));
+        when(caidos.desde()).thenReturn(java.util.Map.of(1L, ahora.minusHours(1), 2L, ahora.minusHours(1), 3L, ahora.minusDays(2)));
+        when(dispositivos.findAllByOrderByFechaAltaAsc()).thenReturn(List.of(equipo(1, "Terraza", com.costasruben.ovellanegra.enums.TipoDispositivo.TPV),
+                equipo(2, "Cocina", com.costasruben.ovellanegra.enums.TipoDispositivo.COCINA), equipo(3, "Viejo", com.costasruben.ovellanegra.enums.TipoDispositivo.TPV),
+                equipo(4, "Barra", com.costasruben.ovellanegra.enums.TipoDispositivo.TPV)));
+        assertThat(cajaService.obtenerInformeHoy().getSinConexion()).extracting(com.costasruben.ovellanegra.dto.DispositivoCaidoDto::nombre).containsExactly("Terraza");
     }
 }

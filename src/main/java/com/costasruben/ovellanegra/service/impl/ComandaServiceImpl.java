@@ -263,14 +263,14 @@ public class ComandaServiceImpl implements ComandaService {
 
             if (solicitado.compareTo(restante) > 0 && envio.sinConexion()) {
                 envio.avisos().add("Vendidas sin conexión más raciones de '" + plato.getNombre()
-                        + "' de las que quedaban (" + restante + ").");
+                        + "' de las que quedaban (" + restante.stripTrailingZeros().toPlainString() + ").");
             } else if (solicitado.compareTo(restante) > 0) {
                 if (envio.simulado())
                     throw new RestauranteException("De '" + plato.getNombre() + "' solo quedan " + restante.stripTrailingZeros().toPlainString() + " raciones.");
                 cantidadFinal = restante.divide(multiplicador, 0, RoundingMode.FLOOR).intValue();
                 if (cantidadFinal <= 0)
                     throw new RestauranteException("El plato '" + plato.getNombre() + "' no está disponible.");
-                envio.avisos().add("Solo quedaban " + restante + " raciones de '" + plato.getNombre() + "', se han ajustado.");
+                envio.avisos().add("Solo quedaban " + restante.stripTrailingZeros().toPlainString() + " raciones de '" + plato.getNombre() + "', se han ajustado.");
             }
 
             if (!envio.simulado()) {
@@ -568,10 +568,19 @@ public class ComandaServiceImpl implements ComandaService {
 
     @Override
     @Transactional
-    public ComandaDto marcarPagada(Long comandaId) {
+    public ComandaDto marcarPagada(Long comandaId, boolean sigueEnCocina) {
         Comanda comanda = comandaRepository.findByIdWithLineas(comandaId)
                 .orElseThrow(() -> new EntityNotFoundException("Comanda no encontrada: " + comandaId));
-        comanda.setEstado(EstadoComanda.ENTREGADO);
+        if (sigueEnCocina) {
+            // La mesa queda libre y ya nadie va a marchar lo que esperaba: sale ahora.
+            LocalDateTime ahora = LocalDateTime.now();
+            comanda.getLineas().stream().filter(l -> Boolean.TRUE.equals(l.getRetenida())).forEach(l -> { l.setRetenida(false); l.setHoraMarcha(ahora); });
+        }
+        // Lo cobrado se ha gastado, aunque en cocina nadie haya pulsado «Listo» (o trabajen solo con papel).
+        descontarStock(comanda.getLineas());
+        boolean queda = sigueEnCocina && comanda.getLineas().stream().anyMatch(l -> !Boolean.TRUE.equals(l.getEntregada()));
+        comanda.setPorRecoger(queda);
+        comanda.setEstado(queda ? derivarEstado(comanda) : EstadoComanda.ENTREGADO);
         comanda.setPagada(true);
         Comanda saved = comandaRepository.save(comanda);
         ComandaDto dto = toDto(saved);
@@ -586,7 +595,7 @@ public class ComandaServiceImpl implements ComandaService {
         List<LineaComanda> servidas = comanda.getLineas().stream()
                 .filter(l -> yaServida || responsableDe(l) == Responsable.BARRA).toList();
         servidas.forEach(l -> { l.setEstado(EstadoLinea.LISTA); l.setEntregada(true); l.setRetenida(false); });
-        descontarStock(servidas);
+        descontarStock(comanda.getLineas());
         comanda.setPagada(true);
         boolean quedaCocina = comanda.getLineas().stream().anyMatch(l -> !Boolean.TRUE.equals(l.getEntregada()));
         comanda.setPorRecoger(quedaCocina);

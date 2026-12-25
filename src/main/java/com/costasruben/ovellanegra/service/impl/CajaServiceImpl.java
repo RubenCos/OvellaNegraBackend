@@ -1,5 +1,7 @@
 package com.costasruben.ovellanegra.service.impl;
 
+import com.costasruben.ovellanegra.tenant.DispositivosCaidos;
+import com.costasruben.ovellanegra.enums.TipoDispositivo;
 import com.costasruben.ovellanegra.dto.*;
 import com.costasruben.ovellanegra.entities.CierreCaja;
 import com.costasruben.ovellanegra.entities.MovimientoCaja;
@@ -53,12 +55,26 @@ public class CajaServiceImpl implements CajaService {
     private final LineaComandaRepository lineaComandaRepository;
     private final RestauranteRepository restauranteRepository;
     private final JsonMapper jsonMapper;
+    private final DispositivoRepository dispositivos;
+    private final DispositivosCaidos caidos;
 
     @Override
     @Transactional(readOnly = true)
     public InformeCajaDto obtenerInformeHoy() {
         InformeCajaDto informe = construirInforme(inicioPeriodoActual(), LocalDateTime.now());
+        informe.setSinConexion(sinConexion(informe.getDesde()));
         return ciegoParaQuienPregunta() ? recortarParaArqueoCiego(informe) : informe;
+    }
+
+    /** Los otros TPV que se cayeron en este periodo y no han vuelto. Lo que hayan cobrado entrará en la próxima caja. */
+    private List<DispositivoCaidoDto> sinConexion(LocalDateTime desde) {
+        Map<Long, LocalDateTime> cuando = caidos.desde();
+        if (cuando.isEmpty()) return List.of();
+        Long este = Sesion.actual().map(Sesion::dispositivoId).orElse(null);
+        return dispositivos.findAllByOrderByFechaAltaAsc().stream()
+                .filter(d -> d.isActivo() && d.getTipo() == TipoDispositivo.TPV && !d.getId().equals(este))
+                .filter(d -> cuando.containsKey(d.getId()) && (desde == null || cuando.get(d.getId()).isAfter(desde)))
+                .map(d -> new DispositivoCaidoDto(d.getNombre(), d.getSerie(), cuando.get(d.getId()))).toList();
     }
 
     @Override

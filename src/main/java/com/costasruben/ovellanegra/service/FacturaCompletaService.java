@@ -2,10 +2,12 @@ package com.costasruben.ovellanegra.service;
 
 import com.costasruben.ovellanegra.dto.AnularFacturaRequest;
 import com.costasruben.ovellanegra.dto.ClienteDto;
+import com.costasruben.ovellanegra.dto.CobroRepetidoRequest;
 import com.costasruben.ovellanegra.dto.FacturaDto;
 import com.costasruben.ovellanegra.entities.*;
 import com.costasruben.ovellanegra.exception.RestauranteException;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
+import com.costasruben.ovellanegra.repository.MesaRepository;
 import com.costasruben.ovellanegra.repository.TicketRepository;
 import com.costasruben.ovellanegra.tenant.TenantContext;
 import com.costasruben.ovellanegra.verifactu.Nif;
@@ -15,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Locale;
@@ -40,15 +43,17 @@ public class FacturaCompletaService {
     private final NumeracionTicketService numeracion;
     private final VerifactuService verifactu;
     private final DevolucionService facturas;
+    private final MesaRepository mesas;
 
     public FacturaCompletaService(TicketRepository tickets, RestauranteRepository restaurantes,
                                   NumeracionTicketService numeracion, VerifactuService verifactu,
-                                  DevolucionService facturas) {
+                                  DevolucionService facturas, MesaRepository mesas) {
         this.tickets = tickets;
         this.restaurantes = restaurantes;
         this.numeracion = numeracion;
         this.verifactu = verifactu;
         this.facturas = facturas;
+        this.mesas = mesas;
     }
 
     /**
@@ -114,6 +119,32 @@ public class FacturaCompletaService {
             t.getPagos().add(DevolucionService.pago(t, t.getTotalConIva().negate(), req.metodoPago()));
         }
         return facturas.detalle(t);
+    }
+
+    /**
+     * La factura que un TPV imprimió sin conexión por una mesa que otro ya había cobrado. El cliente la tiene en la mano:
+     * se registra con su número y se anula, para que exista y no falte en la serie. El dinero entra y sale de la caja.
+     */
+    @Transactional
+    public void anularRepetida(CobroRepetidoRequest req) {
+        restaurantes.bloquear(TenantContext.requerido());
+        if (tickets.existsBySerieAndNumero(NumeracionTicketService.serieActual(), req.numeroTicket())) return; // ya está hecho
+        LocalDateTime cobrada = req.fechaHoraCliente() == null || req.fechaHoraCliente().isAfter(LocalDateTime.now())
+                ? LocalDateTime.now() : req.fechaHoraCliente();
+        BigDecimal total = (req.total() == null ? req.importe() : req.total()).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal importe = req.importe().setScale(2, RoundingMode.HALF_UP);
+        Ticket t = Ticket.builder()
+                .mesa(mesas.findByNumero(req.mesaNumero()).orElseThrow(() -> new EntityNotFoundException("Mesa no encontrada: " + req.mesaNumero())))
+                .totalConIva(total).pagadoHastaAhora(total).metodoPago(req.metodoPago()).pagado(true)
+                .fechaExpedicion(cobrada.toLocalDate())
+                .build();
+        t.setSubtotal(Iva.base(total, t.getIvaPorc()));
+        numeracion.asignar(t, req.numeroTicket());
+        tickets.save(t);
+        verifactu.registrar(t);
+        marcarAnulada(t, "Cobrada dos veces: otro TPV ya había cobrado la mesa");
+        t.getPagos().add(DevolucionService.pago(t, importe, req.metodoPago()));
+        t.getPagos().add(DevolucionService.pago(t, importe.negate(), req.metodoPago()));
     }
 
     /** Datos de la última factura de ese cliente, para no volver a teclearlos. */

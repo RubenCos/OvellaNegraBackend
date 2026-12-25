@@ -65,6 +65,7 @@ Paquete base: `com.costasruben.ovellanegra`.
 - `BigDecimal` con 2 decimales y `HALF_UP`. Nunca `double`.
 - El precio de los platos va **con el IVA incluido**: el total es la suma de las líneas y la base sale de él con `Iva.base`. Las facturas anteriores a la 1.0.10 guardaron sus líneas sin IVA; valen sus totales.
 - `LineaComanda.precioUnitario` es lo que se cobra, con el descuento ya aplicado. El precio de antes está en `precioCarta`, solo si hay descuento.
+- Un número ya impreso no se tira aunque su cobro sobre: se registra y se anula (`FacturaCompletaService.anularRepetida`).
 - Una factura numerada no se borra ni se modifica. Una venta real se deshace con una rectificativa (`DevolucionService`), con importes negativos; la de algo que no existió, o con el cliente mal, se anula (`FacturaCompletaService`) y conserva su número.
 - Las líneas y los cobros están en la factura de la venta: en una F3 o en una completa corregida, `ticket.venta()`. Buscar `PagoLinea` por el id de la completa no encuentra nada.
 - Dos locales pueden tener el mismo NIF, y para la AEAT una factura es NIF, número y fecha: el segundo lleva `Restaurante.prefijoSerie` y **toda serie pasa por `Restaurante.serie`**. El TPV numera sin conexión, así que el prefijo se pone antes de registrar sus equipos y ya no se quita.
@@ -81,7 +82,7 @@ Paquete base: `com.costasruben.ovellanegra`.
 
 ### Barra
 - Las mesas con número desde `Mesa.PRIMERA_BARRA` son las de la venta rápida. No llevan zona ni QR. Lo que recorra mesas tiene que decidir si las quiere (`esBarra`).
-- Una comanda de barra puede estar cobrada y seguir en cocina (`porRecoger`).
+- Una comanda puede estar cobrada y seguir en cocina (`porRecoger`), de barra o de una mesa. En la mesa puede haber ya otra gente: lo que sume o cobre mira solo las no pagadas.
 
 ### Mesas juntadas
 - Una mesa puede tener varias comandas activas: `findComandasActivasPorMesa` es una lista, y lo que se haga con la mesa (marchar, servir, cobrar) va a todas.
@@ -113,7 +114,7 @@ Paquete base: `com.costasruben.ovellanegra`.
 - Solo se publica con `TiempoRealPublisher`, que espera al commit. No uses `SimpMessagingTemplate` directamente.
 
 ### Un solo proceso
-- El broker STOMP, `EstadoAccesoCache`, `IntentosPin`, los códigos de `SoporteService` y los tiempos de espera de `VerifactuEnvio` viven en memoria. Con dos instancias dejan de valer.
+- El broker STOMP, `EstadoAccesoCache`, `IntentosPin`, `DispositivosCaidos`, los códigos de `SoporteService` y los tiempos de espera de `VerifactuEnvio` viven en memoria. Con dos instancias dejan de valer.
 - Cada arranque hace `alter table`. No arranques otro backend contra la misma base mientras uno trabaja: MySQL puede cortar un cobro a medias con un «Deadlock». Lo mismo pasa con dos `@SpringBootTest` en procesos distintos.
 
 ## Cómo hacer lo habitual

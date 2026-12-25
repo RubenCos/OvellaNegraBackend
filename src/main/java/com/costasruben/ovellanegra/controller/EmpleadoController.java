@@ -1,7 +1,9 @@
 package com.costasruben.ovellanegra.controller;
 
 import com.costasruben.ovellanegra.dto.*;
+import com.costasruben.ovellanegra.security.Sesion;
 import com.costasruben.ovellanegra.service.AccesoService;
+import com.costasruben.ovellanegra.tenant.DispositivosCaidos;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -13,14 +15,17 @@ import java.util.List;
 public class EmpleadoController {
 
     private final AccesoService accesoService;
+    private final DispositivosCaidos caidos;
 
-    public EmpleadoController(AccesoService accesoService) {
+    public EmpleadoController(AccesoService accesoService, DispositivosCaidos caidos) {
         this.accesoService = accesoService;
+        this.caidos = caidos;
     }
 
-    /** Pantalla "¿Quién eres?" del dispositivo: empleados activos, sin PIN. */
+    /** Pantalla "¿Quién eres?" del dispositivo: empleados activos, sin PIN. La pide también al volver la red. */
     @GetMapping("/api/dispositivo/empleados")
     public List<EmpleadoDto> empleadosParaEntrar() {
+        Sesion.actual().map(Sesion::dispositivoId).ifPresent(caidos::vuelve);
         return accesoService.empleadosParaEntrar();
     }
 

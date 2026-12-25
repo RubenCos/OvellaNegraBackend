@@ -29,6 +29,7 @@ class EmpleadoControllerTest {
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private AccesoService accesoService;
+    @MockitoBean private com.costasruben.ovellanegra.tenant.DispositivosCaidos caidos;
 
     private final EmpleadoDto ana = new EmpleadoDto(2L, "Ana", RolEmpleado.CAMARERO, "#7FD1AE", true);
 

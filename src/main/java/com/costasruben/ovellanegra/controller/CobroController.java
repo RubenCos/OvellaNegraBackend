@@ -57,6 +57,13 @@ public class CobroController {
     }
 
     /** POST /api/cobro/tickets/{id}/anular — anula la factura de una operación que no existió. */
+    /** POST /api/cobro/tickets/repetido — la factura que un TPV imprimió sin conexión por una mesa ya cobrada: se registra y se anula. */
+    @PostMapping("/tickets/repetido")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void repetido(@Valid @RequestBody CobroRepetidoRequest req) {
+        facturaCompletaService.anularRepetida(req);
+    }
+
     @PostMapping("/tickets/{id}/anular")
     public FacturaDto anular(@PathVariable Long id, @Valid @RequestBody AnularFacturaRequest req) {
         return facturaCompletaService.anular(id, req);

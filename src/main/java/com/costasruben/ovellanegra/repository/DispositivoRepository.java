@@ -7,5 +7,6 @@ import java.util.List;
 
 public interface DispositivoRepository extends JpaRepository<Dispositivo, Long> {
     boolean existsBySerie(String serie);
+    boolean existsByTipoAndActivoTrue(com.costasruben.ovellanegra.enums.TipoDispositivo tipo);
     List<Dispositivo> findAllByOrderByFechaAltaAsc();
 }
