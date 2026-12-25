@@ -86,6 +86,10 @@ public class StompTenantInterceptor implements ExecutorChannelInterceptor {
                 throw new MessagingException("Entra con un empleado antes de conectarte");
             if (token.tipo() == TipoToken.PLATAFORMA)
                 throw new MessagingException("La plataforma no se conecta al WebSocket de un restaurante");
+            if (token.tipo() == TipoToken.PROPIETARIO)
+                throw new MessagingException("Elige antes un establecimiento");
+            if (token.propietarioId() != null && !estadoAcceso.propietarioVigente(token.propietarioId(), token.restauranteId()))
+                throw new MessagingException("Ya no tienes acceso a este establecimiento");
             if (!estadoAcceso.restauranteActivo(token.restauranteId()))
                 throw new MessagingException("Restaurante suspendido");
             if (token.dispositivoId() != null && !estadoAcceso.dispositivoActivo(token.restauranteId(), token.dispositivoId()))

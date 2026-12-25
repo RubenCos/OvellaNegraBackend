@@ -98,6 +98,8 @@ public class PlataformaService {
     public RestauranteDto crear(CrearRestauranteRequest req) {
         if (restauranteRepository.existsBySlug(req.slug()))
             throw new RestauranteException("Ya existe un restaurante con el slug '" + req.slug() + "'.");
+        if (restauranteRepository.esCodigoDePropietario(req.codigo()))
+            throw new RestauranteException("El código '" + req.codigo() + "' es el de un dueño. Elige otro.");
         if (restauranteRepository.existsByCodigoIgnoreCase(req.codigo()))
             throw new RestauranteException("Ya existe un restaurante con el código '" + req.codigo() + "'.");
         boolean demo = Boolean.TRUE.equals(req.demo());

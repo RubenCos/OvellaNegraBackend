@@ -6,11 +6,11 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
- * Cliente del SaaS. Es la única entidad sin {@code @TenantId}: el resto de
+ * Cliente del SaaS. Con {@link Propietario}, la única entidad sin {@code @TenantId}: el resto de
  * tablas llevan {@code restaurante_id} y Hibernate las filtra por el tenant actual.
  */
 @Entity
-@Table(name = "restaurantes")
+@Table(name = "restaurantes", indexes = @Index(name = "idx_restaurantes_propietario", columnList = "propietario_id"))
 public class Restaurante {
 
     @Id
@@ -40,6 +40,9 @@ public class Restaurante {
     /** Arqueo ciego: quien cierra caja en el TPV cuenta sin ver cuánto efectivo debería haber. */
     @Column(nullable = false, columnDefinition = "boolean default false")
     private boolean arqueoCiego;
+
+    /** Su dueño, si lleva varios locales con un solo acceso. Null en quien entra solo con el código del local. */
+    private Long propietarioId;
 
     /** Null en los restaurantes anteriores a la 1.0.3 hasta pasar db/migracion-1.0.3.sql. */
     private LocalDateTime fechaAlta;
@@ -184,6 +187,9 @@ public class Restaurante {
     public LocalDateTime getSuspendidoDesde() { return suspendidoDesde; }
     public String getMotivoSuspension() { return motivoSuspension; }
     public String getNif() { return nif; }
+
+    public Long getPropietarioId() { return propietarioId; }
+    public void setPropietarioId(Long propietarioId) { this.propietarioId = propietarioId; }
 
     public String getPrefijoSerie() { return prefijoSerie; }
     public String getRazonSocial() { return razonSocial; }

@@ -37,11 +37,13 @@ Paquete base: `com.costasruben.ovellanegra`.
 ## Reglas que no se pueden romper
 
 ### Aislamiento entre restaurantes
-- Toda entidad lleva `restaurante_id` con `@TenantId`; la única excepción es `Restaurante`. Hibernate filtra solo, así que no se filtra a mano.
+- Toda entidad lleva `restaurante_id` con `@TenantId`; las únicas excepciones son `Restaurante` y `Propietario`. Hibernate filtra solo, así que no se filtra a mano.
 - Una tabla nueva lleva un índice que empiece por `restaurante_id`, seguido de lo que más se filtre: todas las consultas pasan por él.
 - Cada local tiene una sola marca, y son columnas de `Restaurante`. No hay varias marcas en una cocina.
+- El dueño de varios locales (`PropietarioService`) no tiene consultas propias que junten restaurantes: pide cada cifra al servicio del local con `TenantRunner` y suma. Así el total nunca discrepa de lo que enseña cada backoffice. Todo id de local que mande se comprueba contra `Restaurante.propietarioId`.
+- Dentro de un local, el dueño lleva un token `ADMIN` con `pid`. `JwtAuthFilter` mira en cada petición que el local siga siendo suyo: si cambias eso, invalida `EstadoAccesoCache`.
 - Las consultas **nativas no se filtran**. Las que hay cuentan o buscan en todos los restaurantes a propósito, para la plataforma o las tareas programadas.
-- El restaurante sale de `TenantContext`, nunca del cuerpo ni de un parámetro. Las excepciones son `/api/public/{slug}` y `/api/plataforma/**`.
+- El restaurante sale de `TenantContext`, nunca del cuerpo ni de un parámetro. Las excepciones son `/api/public/{slug}`, `/api/plataforma/**` y `/api/propietario/**`.
 - Sin petición HTTP (tareas `@Scheduled`) o para actuar sobre otro restaurante, usa `TenantRunner.enTenant(id, ...)`. `TenantContext.set` solo no basta si ya hay una sesión de Hibernate abierta.
 
 ### Imágenes

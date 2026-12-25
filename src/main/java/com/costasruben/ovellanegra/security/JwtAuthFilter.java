@@ -17,10 +17,11 @@ import java.util.List;
 /**
  * Autentica con el JWT del header Authorization. El principal es la {@link Sesion}
  * del token y sus permisos salen del tipo: ROLE_ADMIN, ROLE_DISPOSITIVO,
- * ROLE_EMPLEADO + ROLE_{rol} o ROLE_PLATAFORMA.
+ * ROLE_EMPLEADO + ROLE_{rol}, ROLE_PLATAFORMA o ROLE_PROPIETARIO.
  * <p>
  * Un token válido no basta: si su restaurante está suspendido responde 403
- * (RESTAURANTE_SUSPENDIDO) y si su dispositivo se revocó, 401 (DISPOSITIVO_REVOCADO).
+ * (RESTAURANTE_SUSPENDIDO); si su dispositivo se revocó, 401 (DISPOSITIVO_REVOCADO); y si es de un dueño
+ * que ya no lo es, 401 (ACCESO_RETIRADO).
  * <p>
  * No es un @Component: si lo fuera, @WebMvcTest lo instanciaría igualmente
  * (escanea beans de tipo Filter) sin resolver sus dependencias, y rompería
@@ -56,6 +57,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 if (sesion.tipo() != TipoToken.ADMIN && sesion.dispositivoId() != null
                         && !estadoAcceso.dispositivoActivo(sesion.restauranteId(), sesion.dispositivoId())) {
                     rechazar(response, HttpServletResponse.SC_UNAUTHORIZED, "Dispositivo revocado", "DISPOSITIVO_REVOCADO");
+                    return;
+                }
+                if (sesion.propietarioId() != null && !estadoAcceso.propietarioVigente(sesion.propietarioId(), sesion.restauranteId())) {
+                    rechazar(response, HttpServletResponse.SC_UNAUTHORIZED, "Ya no tienes acceso a este establecimiento", "ACCESO_RETIRADO");
                     return;
                 }
                 autenticar(sesion);

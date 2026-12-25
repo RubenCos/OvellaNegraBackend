@@ -38,7 +38,7 @@ class PlataformaControllerTest {
 
     private static RestauranteDto casaPepe(boolean activo) {
         return new RestauranteDto(1L, "Casa Pepe", "casa-pepe", "PEPE", true, activo, LocalDateTime.now(),
-                activo ? null : LocalDateTime.now(), activo ? null : "Impago", 2, 5, null, "B12345674", "Casa Pepe SL", "Rúa Nova 1", false);
+                activo ? null : LocalDateTime.now(), activo ? null : "Impago", 2, 5, null, "B12345674", "Casa Pepe SL", "Rúa Nova 1", false, null);
     }
 
     @Test

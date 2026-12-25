@@ -47,6 +47,16 @@ public class GlobalExceptionHandler {
         ));
     }
 
+    @ExceptionHandler(EligeLocalException.class)
+    public ResponseEntity<Map<String, Object>> handleEligeLocal(EligeLocalException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                "timestamp", LocalDateTime.now().toString(),
+                "error", ex.getMessage(),
+                "codigo", "ELIGE_LOCAL",
+                "locales", ex.getLocales()
+        ));
+    }
+
     /** Respeta el código de un ResponseStatusException (si no, el handler genérico lo convertiría en 500). */
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<Map<String, Object>> handleResponseStatus(ResponseStatusException ex) {

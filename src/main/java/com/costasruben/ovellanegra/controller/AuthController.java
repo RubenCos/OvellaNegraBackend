@@ -17,7 +17,7 @@ import java.util.Map;
 /**
  * Las formas de entrar:
  * <ul>
- *   <li>{@code /login}: el restaurante con su código + PIN (backoffice).</li>
+ *   <li>{@code /login}: el restaurante con su código + PIN (backoffice), o el dueño de varios con el suyo.</li>
  *   <li>{@code /dispositivo}: registra un TPV o pantalla con las mismas credenciales, una sola vez.</li>
  *   <li>{@code /empleado}: un empleado con su PIN, desde un dispositivo registrado.</li>
  *   <li>{@code /soporte}: el operador del SaaS en el backoffice de un restaurante, con un código de un solo uso.</li>
@@ -42,6 +42,9 @@ public class AuthController {
         return accesoService.identificar(request.getCodigo(), request.getPin())
                 .<ResponseEntity<?>>map(r -> ResponseEntity.ok(new LoginResponse(
                         jwtService.generarToken(r.getCodigo(), r.getId()), r.getCodigo(), r.getSlug())))
+                .or(() -> accesoService.identificarPropietario(request.getCodigo(), request.getPin())
+                        .map(p -> ResponseEntity.ok(new LoginResponse(
+                                jwtService.generarTokenPropietario(p.getCodigo(), p.getId()), p.getCodigo(), null, true))))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of(
                         "timestamp", LocalDateTime.now().toString(),
                         "error", "Código o PIN incorrectos")));

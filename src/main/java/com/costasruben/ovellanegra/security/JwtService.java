@@ -24,6 +24,7 @@ public class JwtService {
     private static final String CLAIM_DISPOSITIVO = "did";
     private static final String CLAIM_SERIE = "serie";
     private static final String CLAIM_EMPLEADO = "eid";
+    private static final String CLAIM_PROPIETARIO = "pid";
     private static final String CLAIM_NOMBRE = "nombre";
     private static final String CLAIM_ROL = "rol";
     /** Qué pantalla es el dispositivo (TPV, COCINA o BARRA): el frontend abre la sala o la cocina. */
@@ -78,6 +79,16 @@ public class JwtService {
         return base(codigo, restauranteId, TipoToken.ADMIN, VIDA_SOPORTE).compact();
     }
 
+    /** El dueño de varios locales, antes de elegir uno: solo sirve para /api/propietario/**. */
+    public String generarTokenPropietario(String codigo, Long propietarioId) {
+        return base(codigo, null, TipoToken.PROPIETARIO, Duration.ofMillis(expirationMs)).claim(CLAIM_PROPIETARIO, propietarioId).compact();
+    }
+
+    /** El dueño dentro de uno de sus locales. Lleva quién es: si deja de ser suyo, el token deja de valer. */
+    public String generarTokenLocal(String codigo, Long restauranteId, Long propietarioId) {
+        return base(codigo, restauranteId, TipoToken.ADMIN, Duration.ofMillis(expirationMs)).claim(CLAIM_PROPIETARIO, propietarioId).compact();
+    }
+
     private JwtBuilder base(String subject, Long restauranteId, TipoToken tipo, Duration vida) {
         Date ahora = new Date();
         return Jwts.builder()
@@ -105,16 +116,16 @@ public class JwtService {
 
     /**
      * Los tokens emitidos antes de existir "typ" son del restaurante, es decir, ADMIN.
-     * Todos llevan restaurante salvo los de PLATAFORMA.
+     * Todos llevan restaurante salvo los de PLATAFORMA y PROPIETARIO.
      */
     public Sesion leerSesion(Claims claims) {
         String typ = claims.get(CLAIM_TIPO, String.class);
         TipoToken tipo = typ == null ? TipoToken.ADMIN : TipoToken.valueOf(typ);
         String rol = claims.get(CLAIM_ROL, String.class);
         return new Sesion(claims.getSubject(),
-                tipo == TipoToken.PLATAFORMA ? null : obtenerRestauranteId(claims), tipo,
+                tipo == TipoToken.PLATAFORMA || tipo == TipoToken.PROPIETARIO ? null : obtenerRestauranteId(claims), tipo,
                 claims.get(CLAIM_DISPOSITIVO, Long.class), claims.get(CLAIM_SERIE, String.class),
                 claims.get(CLAIM_EMPLEADO, Long.class), claims.get(CLAIM_NOMBRE, String.class),
-                rol == null ? null : RolEmpleado.valueOf(rol));
+                rol == null ? null : RolEmpleado.valueOf(rol), claims.get(CLAIM_PROPIETARIO, Long.class));
     }
 }

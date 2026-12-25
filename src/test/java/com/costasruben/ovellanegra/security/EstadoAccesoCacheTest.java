@@ -20,9 +20,10 @@ class EstadoAccesoCacheTest {
 
     private final RestauranteRepository restaurantes = mock(RestauranteRepository.class);
     private final DispositivoRepository dispositivos = mock(DispositivoRepository.class);
+    private final com.costasruben.ovellanegra.repository.PropietarioRepository propietarios = mock(com.costasruben.ovellanegra.repository.PropietarioRepository.class);
     private final TenantRunner tenantRunner = mock(TenantRunner.class);
     private final AtomicLong ahora = new AtomicLong(1_000);
-    private final EstadoAccesoCache cache = new EstadoAccesoCache(restaurantes, dispositivos, tenantRunner, ahora::get);
+    private final EstadoAccesoCache cache = new EstadoAccesoCache(restaurantes, dispositivos, propietarios, tenantRunner, ahora::get);
 
     private final Restaurante r = new Restaurante("A", "a", "A", "h", false);
 

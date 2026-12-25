@@ -1,14 +1,17 @@
 package com.costasruben.ovellanegra.service;
 
 import com.costasruben.ovellanegra.tenant.TenantContext;
+import com.costasruben.ovellanegra.exception.EligeLocalException;
 import com.costasruben.ovellanegra.exception.RestauranteException;
 import com.costasruben.ovellanegra.dto.*;
 import com.costasruben.ovellanegra.entities.Dispositivo;
 import com.costasruben.ovellanegra.entities.Empleado;
+import com.costasruben.ovellanegra.entities.Propietario;
 import com.costasruben.ovellanegra.entities.Restaurante;
 import com.costasruben.ovellanegra.enums.RolEmpleado;
 import com.costasruben.ovellanegra.repository.DispositivoRepository;
 import com.costasruben.ovellanegra.repository.EmpleadoRepository;
+import com.costasruben.ovellanegra.repository.PropietarioRepository;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
 import com.costasruben.ovellanegra.repository.SerieTicketRepository;
 import com.costasruben.ovellanegra.security.EstadoAccesoCache;
@@ -44,11 +47,13 @@ public class AccesoService {
     private final SerieTicketRepository serieTicketRepository;
     private final IntentosPin intentos;
     private final RedService red;
+    private final PropietarioRepository propietarios;
 
     public AccesoService(RestauranteRepository restauranteRepository, DispositivoRepository dispositivoRepository,
                          EmpleadoRepository empleadoRepository, PasswordEncoder passwordEncoder,
                          JwtService jwtService, TenantRunner tenantRunner, EstadoAccesoCache estadoAcceso,
-                         SerieTicketRepository serieTicketRepository, IntentosPin intentos, RedService red) {
+                         SerieTicketRepository serieTicketRepository, IntentosPin intentos, RedService red,
+                         PropietarioRepository propietarios) {
         this.restauranteRepository = restauranteRepository;
         this.dispositivoRepository = dispositivoRepository;
         this.empleadoRepository = empleadoRepository;
@@ -59,11 +64,18 @@ public class AccesoService {
         this.serieTicketRepository = serieTicketRepository;
         this.intentos = intentos;
         this.red = red;
+        this.propietarios = propietarios;
     }
 
     /** El restaurante activo con ese código, si el PIN es el suyo; 423 si se ha fallado demasiado. */
     public Optional<Restaurante> identificar(String codigo, String pin) {
         return restauranteRepository.findByCodigoIgnoreCaseAndActivoTrue(codigo).filter(r -> pinBueno(r, pin));
+    }
+
+    /** El dueño de alta con ese código, si el PIN es el suyo; con el mismo freno que un restaurante. */
+    public Optional<Propietario> identificarPropietario(String codigo, String pin) {
+        return propietarios.findByCodigoIgnoreCaseAndActivoTrue(codigo).filter(p ->
+                intentos.comprobar(IntentosPin.propietario(p.getId()), () -> passwordEncoder.matches(pin, p.getPinHash())));
     }
 
     private boolean pinBueno(Restaurante r, String pin) {
@@ -72,8 +84,7 @@ public class AccesoService {
 
     /** La petición llega sin tenant (son las credenciales del restaurante), así que el alta va en su propia sesión. */
     public DispositivoRegistradoDto registrarDispositivo(RegistrarDispositivoRequest req) {
-        Restaurante r = identificar(req.codigo(), req.pin())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Código o PIN incorrectos"));
+        Restaurante r = identificar(req.codigo(), req.pin()).orElseGet(() -> localDelPropietario(req));
         Dispositivo d = tenantRunner.enTenant(r.getId(), () -> {
             String prefijo = req.tipo().getPrefijoSerie();
             int n = 1;
@@ -83,6 +94,20 @@ public class AccesoService {
         });
         String token = jwtService.generarTokenDispositivo(r.getId(), d.getId(), d.getSerie(), d.getTipo());
         return new DispositivoRegistradoDto(token, DispositivoDto.of(d), r.getNombre(), r.getSlug());
+    }
+
+    private Restaurante localDelPropietario(RegistrarDispositivoRequest req) {
+        Propietario p = identificarPropietario(req.codigo(), req.pin())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Código o PIN incorrectos"));
+        List<Restaurante> locales = restauranteRepository.findByPropietarioIdOrderByNombreAsc(p.getId()).stream()
+                .filter(Restaurante::isActivo).toList();
+        if (locales.isEmpty()) throw new RestauranteException("No tienes ningún establecimiento activo.");
+        if (req.restauranteId() != null)
+            return locales.stream().filter(r -> r.getId().equals(req.restauranteId())).findFirst()
+                    .orElseThrow(() -> new RestauranteException("Ese establecimiento no está entre los tuyos."));
+        if (locales.size() > 1)
+            throw new EligeLocalException(locales.stream().map(r -> new LocalElegibleDto(r.getId(), r.getNombre())).toList());
+        return locales.getFirst();
     }
 
     @Transactional(readOnly = true)

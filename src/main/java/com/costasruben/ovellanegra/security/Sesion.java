@@ -13,7 +13,12 @@ import java.util.Optional;
  */
 public record Sesion(String subject, Long restauranteId, TipoToken tipo,
                      Long dispositivoId, String serie,
-                     Long empleadoId, String empleadoNombre, RolEmpleado rol) {
+                     Long empleadoId, String empleadoNombre, RolEmpleado rol, Long propietarioId) {
+
+    public Sesion(String subject, Long restauranteId, TipoToken tipo, Long dispositivoId, String serie,
+                  Long empleadoId, String empleadoNombre, RolEmpleado rol) {
+        this(subject, restauranteId, tipo, dispositivoId, serie, empleadoId, empleadoNombre, rol, null);
+    }
 
     /** Sesión de la petición actual, si la hay. */
     public static Optional<Sesion> actual() {

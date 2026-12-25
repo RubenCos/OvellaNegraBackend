@@ -11,6 +11,10 @@ import java.util.List;
 
 public interface PagoRepository extends JpaRepository<Pago, Long> {
 
+    /** Cada fila es [forma de pago, importe]. Por la hora en que llegó el cobro, como la caja. */
+    @Query("select p.metodoPago, sum(p.importe) from Pago p where p.fecha >= :desde and p.fecha < :hasta group by p.metodoPago")
+    List<Object[]> cobradoPorMetodo(@Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta);
+
     @Query("select coalesce(sum(p.importe), 0) from Pago p where p.ticket.id = :ticketId")
     BigDecimal sumImportesByTicket(@Param("ticketId") Long ticketId);
 

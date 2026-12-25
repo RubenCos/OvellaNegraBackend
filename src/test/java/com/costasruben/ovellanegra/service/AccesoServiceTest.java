@@ -47,13 +47,14 @@ class AccesoServiceTest {
     @Mock private SerieTicketRepository serieTicketRepository;
     @Mock private RedService red;
 
+    @Mock private com.costasruben.ovellanegra.repository.PropietarioRepository propietarios;
     private AccesoService servicio;
     private final Sesion tpv = new Sesion("TPV1", 1L, TipoToken.DISPOSITIVO, 5L, "TPV1", null, null, null);
 
     @BeforeEach
     void setUp() {
         servicio = new AccesoService(restauranteRepository, dispositivoRepository, empleadoRepository,
-                passwordEncoder, jwtService, tenantRunner, estadoAcceso, serieTicketRepository, new IntentosPin(), red);
+                passwordEncoder, jwtService, tenantRunner, estadoAcceso, serieTicketRepository, new IntentosPin(), red, propietarios);
     }
 
     private Restaurante ovella() {
@@ -87,7 +88,7 @@ class AccesoServiceTest {
         when(jwtService.generarTokenDispositivo(eq(1L), any(), eq("TPV2"), eq(TipoDispositivo.TPV))).thenReturn("tok");
 
         DispositivoRegistradoDto r = servicio.registrarDispositivo(
-                new RegistrarDispositivoRequest("ovella", "1234", "Barra", TipoDispositivo.TPV));
+                new RegistrarDispositivoRequest("ovella", "1234", "Barra", TipoDispositivo.TPV, null));
 
         assertThat(r.token()).isEqualTo("tok");
         assertThat(r.dispositivo().serie()).isEqualTo("TPV2");
@@ -100,7 +101,7 @@ class AccesoServiceTest {
         when(passwordEncoder.matches("0000", "hash-r")).thenReturn(false);
 
         assertThatThrownBy(() -> servicio.registrarDispositivo(
-                new RegistrarDispositivoRequest("ovella", "0000", "Barra", TipoDispositivo.TPV)))
+                new RegistrarDispositivoRequest("ovella", "0000", "Barra", TipoDispositivo.TPV, null)))
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED));
         verifyNoInteractions(tenantRunner, dispositivoRepository);
@@ -113,7 +114,7 @@ class AccesoServiceTest {
 
         // El quinto fallo, por la otra puerta, bloquea las dos; ni el PIN bueno entra hasta que pase la espera.
         for (String pin : new String[]{"0000", "1234"})
-            assertThatThrownBy(() -> servicio.registrarDispositivo(new RegistrarDispositivoRequest("ovella", pin, "Barra", TipoDispositivo.TPV)))
+            assertThatThrownBy(() -> servicio.registrarDispositivo(new RegistrarDispositivoRequest("ovella", pin, "Barra", TipoDispositivo.TPV, null)))
                     .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.LOCKED));
         verify(passwordEncoder, never()).matches("1234", "hash-r");
         verifyNoInteractions(tenantRunner);

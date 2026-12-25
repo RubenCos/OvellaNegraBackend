@@ -19,6 +19,11 @@ public interface RestauranteRepository extends JpaRepository<Restaurante, Long> 
     boolean existsByCodigoIgnoreCase(String codigo);
 
     List<Restaurante> findAllByOrderByNombreAsc();
+    List<Restaurante> findByPropietarioIdOrderByNombreAsc(Long propietarioId);
+    boolean existsByIdAndPropietarioId(Long id, Long propietarioId);
+
+    @Query("select count(p) > 0 from Propietario p where lower(p.codigo) = lower(:codigo)")
+    boolean esCodigoDePropietario(@Param("codigo") String codigo);
 
     /** Los que aún no han empezado ese día, o nunca lo han hecho. */
     @Query("select r.id from Restaurante r where r.jornada is null or r.jornada < :dia")

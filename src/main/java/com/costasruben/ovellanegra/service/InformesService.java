@@ -19,6 +19,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Lo que se ha vendido, contado por facturas y por el día de su expedición, que es lo que se declara. La caja, en
@@ -59,10 +60,21 @@ public class InformesService {
                 ultimo == null ? null : new ResumenDto.UltimoCierre(ultimo.getId(), ultimo.getNumero(), ultimo.getFechaFin(), ultimo.getDescuadre()));
     }
 
+    /** La suma de varios informes del mismo periodo, también día a día. */
+    static InformeVentasDto juntar(LocalDate desde, LocalDate hasta, List<InformeVentasDto> informes) {
+        Map<LocalDate, VentasDiaDto> dias = new TreeMap<>();
+        desde.datesUntil(hasta.plusDays(1)).forEach(d -> dias.put(d, vacio(d)));
+        informes.forEach(i -> i.dias().forEach(d -> dias.merge(d.dia(), d, InformesService::sumar)));
+        return informe(desde, hasta, List.copyOf(dias.values()));
+    }
+
     @Transactional(readOnly = true)
     public InformeVentasDto ventas(LocalDate desde, LocalDate hasta) {
         exigirPeriodo(desde, hasta);
-        List<VentasDiaDto> dias = porDia(desde, hasta);
+        return informe(desde, hasta, porDia(desde, hasta));
+    }
+
+    private static InformeVentasDto informe(LocalDate desde, LocalDate hasta, List<VentasDiaDto> dias) {
         VentasDiaDto t = dias.stream().reduce(vacio(desde), InformesService::sumar);
         return new InformeVentasDto(desde, hasta, t.base(), t.cuota(), t.total(), t.ventas(), dias);
     }
@@ -74,18 +86,29 @@ public class InformesService {
      */
     @Transactional(readOnly = true)
     public String facturasCsv(LocalDate desde, LocalDate hasta) {
+        return cabeceraCsv() + filasCsv(desde, hasta);
+    }
+
+    /** {@code antes}: columnas que van delante de las de la factura. */
+    static String cabeceraCsv(String... antes) {
+        StringBuilder csv = new StringBuilder("\uFEFF"); // sin la marca, Excel lee mal los acentos
+        fila(csv, antes, "Número", "Fecha", "Tipo", "NIF del cliente", "Cliente", "Base", "IVA %", "Cuota", "Total",
+                "Forma de pago", "Observaciones", "Cuenta en el total");
+        return csv.toString();
+    }
+
+    @Transactional(readOnly = true)
+    public String filasCsv(LocalDate desde, LocalDate hasta, String... antes) {
         exigirPeriodo(desde, hasta);
         List<Ticket> facturas = facturas(desde, hasta);
         Map<Long, String> canjeadas = facturas.isEmpty() ? Map.of()
                 : tickets.findByTicketOrigenIdInAndFechaAnulacionIsNull(facturas.stream().map(Ticket::getId).toList()).stream()
                 .filter(t -> "F3".equals(t.getTipoFactura()))
                 .collect(Collectors.toMap(t -> t.getTicketOrigen().getId(), Ticket::getNumeroCompleto, (a, b) -> b));
-        StringBuilder csv = new StringBuilder("\uFEFF"); // sin la marca, Excel lee mal los acentos
-        fila(csv, "Número", "Fecha", "Tipo", "NIF del cliente", "Cliente", "Base", "IVA %", "Cuota", "Total",
-                "Forma de pago", "Observaciones", "Cuenta en el total");
+        StringBuilder csv = new StringBuilder();
         for (Ticket t : facturas) {
             Cliente c = t.getCliente();
-            fila(csv, t.getNumeroCompleto(), FECHA.format(t.getFechaExpedicion()), TIPOS.getOrDefault(tipo(t), tipo(t)),
+            fila(csv, antes, t.getNumeroCompleto(), FECHA.format(t.getFechaExpedicion()), TIPOS.getOrDefault(tipo(t), tipo(t)),
                     c == null ? "" : c.getIdentificacion(), c == null ? "" : c.getNombre(),
                     numero(t.getSubtotal()), numero(t.getIvaPorc()), numero(t.getTotalConIva().subtract(t.getSubtotal())),
                     numero(t.getTotalConIva()), t.getMetodoPago(), observaciones(t, canjeadas.get(t.getId())), cuenta(t) ? "Sí" : "No");
@@ -132,7 +155,7 @@ public class InformesService {
         return new VentasDiaDto(a.dia(), a.base().add(b.base()), a.cuota().add(b.cuota()), a.total().add(b.total()), a.ventas() + b.ventas());
     }
 
-    private static void exigirPeriodo(LocalDate desde, LocalDate hasta) {
+    static void exigirPeriodo(LocalDate desde, LocalDate hasta) {
         if (desde.isAfter(hasta)) throw new RestauranteException("La primera fecha tiene que ser anterior a la segunda.");
         if (ChronoUnit.DAYS.between(desde, hasta) > MAX_DIAS) throw new RestauranteException("Pide como mucho un año de cada vez.");
     }
@@ -145,8 +168,8 @@ public class InformesService {
         return n.setScale(2, RoundingMode.HALF_UP).toPlainString().replace('.', ',');
     }
 
-    private static void fila(StringBuilder csv, String... celdas) {
-        csv.append(Arrays.stream(celdas).map(InformesService::celda).collect(Collectors.joining(";"))).append("\r\n");
+    private static void fila(StringBuilder csv, String[] antes, String... celdas) {
+        csv.append(Stream.concat(Arrays.stream(antes), Arrays.stream(celdas)).map(InformesService::celda).collect(Collectors.joining(";"))).append("\r\n");
     }
 
     /** Un texto que empieza como una fórmula se ejecutaría al abrirlo en Excel: el nombre del cliente lo escribe cualquiera. */

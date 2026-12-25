@@ -58,6 +58,8 @@ public class SecurityConfig {
                         // Operador del SaaS: su login es público; el resto, solo con token PLATAFORMA.
                         .requestMatchers("/api/plataforma/login").permitAll()
                         .requestMatchers("/api/plataforma/**").hasRole("PLATAFORMA")
+                        // El dueño de varios locales, antes de entrar en uno: elegir y ver sus cifras. Nada más.
+                        .requestMatchers("/api/propietario/**").hasRole("PROPIETARIO")
                         // Un dispositivo sin nadie dentro solo puede mostrar quién entra y validar el PIN.
                         .requestMatchers("/api/auth/empleado", "/api/dispositivo/**").hasRole("DISPOSITIVO")
                         .requestMatchers("/api/empleados/**", "/api/dispositivos/**", "/api/informes/**", "/api/proveedores/**").hasRole("ADMIN")

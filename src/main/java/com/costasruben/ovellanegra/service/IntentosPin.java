@@ -27,8 +27,8 @@ public class IntentosPin {
 
     private record Intentos(int fallos, Instant ultimo, Instant bloqueadoHasta) {}
 
-    /** Solo restaurantes que existen: no crece con lo que se invente quien llama. */
-    private final Map<Long, Intentos> porRestaurante = new HashMap<>();
+    /** Por id de restaurante o por {@link #propietario}. Solo los que existen: no crece con lo que se invente quien llama. */
+    private final Map<Object, Intentos> porAcceso = new HashMap<>();
     private final Clock reloj;
 
     @Autowired
@@ -40,29 +40,34 @@ public class IntentosPin {
         this.reloj = reloj;
     }
 
+    /** La clave de un dueño: sus ids se repiten con los de los restaurantes. */
+    static Object propietario(Long id) {
+        return "P" + id;
+    }
+
     /** Si el PIN es bueno; 423 si toca esperar, sin llegar a mirarlo. */
-    public boolean comprobar(Long restauranteId, BooleanSupplier pinBueno) {
-        Intentos intento = apuntar(restauranteId);
+    public boolean comprobar(Object acceso, BooleanSupplier pinBueno) {
+        Intentos intento = apuntar(acceso);
         if (pinBueno.getAsBoolean()) {
-            olvidar(restauranteId);
+            olvidar(acceso);
             return true;
         }
         if (intento.fallos() > FALLOS_LIBRES) throw bloqueado(intento);
         return false;
     }
 
-    public synchronized void olvidar(Long restauranteId) {
-        porRestaurante.remove(restauranteId);
+    public synchronized void olvidar(Object acceso) {
+        porAcceso.remove(acceso);
     }
 
     /** Cuenta el intento como fallo antes de mirar el PIN: muchas peticiones a la vez no se saltan el límite. */
-    private synchronized Intentos apuntar(Long restauranteId) {
+    private synchronized Intentos apuntar(Object acceso) {
         Instant ahora = reloj.instant();
-        Intentos previo = porRestaurante.get(restauranteId);
+        Intentos previo = porAcceso.get(acceso);
         if (previo != null && previo.bloqueadoHasta().isAfter(ahora)) throw bloqueado(previo);
         int fallos = previo == null || previo.ultimo().plus(OLVIDO).isBefore(ahora) ? 1 : previo.fallos() + 1;
         Intentos intento = new Intentos(fallos, ahora, ahora.plus(espera(fallos)));
-        porRestaurante.put(restauranteId, intento);
+        porAcceso.put(acceso, intento);
         return intento;
     }
 
