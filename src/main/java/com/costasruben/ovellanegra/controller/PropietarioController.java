@@ -2,6 +2,7 @@ package com.costasruben.ovellanegra.controller;
 
 import com.costasruben.ovellanegra.dto.*;
 import com.costasruben.ovellanegra.security.Sesion;
+import com.costasruben.ovellanegra.service.CartaComunService;
 import com.costasruben.ovellanegra.service.PropietarioService;
 import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -20,9 +21,11 @@ import java.util.List;
 public class PropietarioController {
 
     private final PropietarioService servicio;
+    private final CartaComunService cartaComun;
 
-    public PropietarioController(PropietarioService servicio) {
+    public PropietarioController(PropietarioService servicio, CartaComunService cartaComun) {
         this.servicio = servicio;
+        this.cartaComun = cartaComun;
     }
 
     @GetMapping
@@ -34,6 +37,19 @@ public class PropietarioController {
     @PostMapping("/locales/{id}/entrar")
     public LoginResponse entrar(@AuthenticationPrincipal Sesion yo, @PathVariable Long id) {
         return servicio.entrar(yo.propietarioId(), id);
+    }
+
+    /** Qué pasaría si este local siguiera la carta de {@code modeloId}. No cambia nada. */
+    @GetMapping("/locales/{id}/modelo")
+    public CartaComunResumenDto resumenModelo(@AuthenticationPrincipal Sesion yo, @PathVariable Long id, @RequestParam Long modeloId) {
+        return cartaComun.resumen(yo.propietarioId(), id, modeloId);
+    }
+
+    /** Que siga la carta, el diseño o los precios de otro de sus locales, o que vaya por su cuenta. */
+    @PutMapping("/locales/{id}/modelo")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void seguirModelo(@AuthenticationPrincipal Sesion yo, @PathVariable Long id, @RequestBody SeguirModeloRequest req) {
+        cartaComun.seguir(yo.propietarioId(), id, req);
     }
 
     @GetMapping("/ventas")

@@ -9,10 +9,12 @@ import com.costasruben.ovellanegra.repository.LineaComandaRepository;
 import com.costasruben.ovellanegra.repository.MenuPlatoRepository;
 import com.costasruben.ovellanegra.repository.PlatoRepository;
 import com.costasruben.ovellanegra.service.OpcionesService;
+import com.costasruben.ovellanegra.service.CartaComunService;
 import com.costasruben.ovellanegra.service.PlatoService;
 import com.costasruben.ovellanegra.service.TiempoRealPublisher;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,6 +32,8 @@ public class PlatoServiceImpl implements PlatoService {
     private final OpcionesService opciones;
     private final MenuPlatoRepository menuPlatos;
     private final LineaComandaRepository lineas;
+    private final CartaComunService cartaComun;
+    private final ApplicationEventPublisher eventos;
 
     @Override
     public List<PlatoDto> obtenerCarta() {
@@ -83,6 +87,7 @@ public class PlatoServiceImpl implements PlatoService {
                 .build();
         PlatoDto creado = toDto(platoRepository.save(plato));
         tiempoReal.carta();
+        eventos.publishEvent(CartaComunService.Cambio.aqui());
         return creado;
     }
 
@@ -90,6 +95,7 @@ public class PlatoServiceImpl implements PlatoService {
     @Transactional
     public PlatoDto actualizar(Long id, PlatoDto dto) {
         Plato plato = findById(id);
+        if (plato.getOrigenId() != null) return actualizarComun(plato, dto);
         if (plato.getCategoria() != CategoriaPlato.MENU) noEsMenu(dto.getCategoria());
         plato.setNombre(dto.getNombre());
         plato.setDescripcion(dto.getDescripcion());
@@ -120,6 +126,19 @@ public class PlatoServiceImpl implements PlatoService {
         if (dto.getGrupoIds() != null) plato.setGrupoIds(grupos(dto));
         plato.setPermiteMediaRacion(dto.getPermiteMediaRacion() != null ? dto.getPermiteMediaRacion() : false);
         plato.setPrecioMediaRacion(dto.getPrecioMediaRacion());
+        PlatoDto guardado = toDto(platoRepository.save(plato));
+        tiempoReal.carta();
+        eventos.publishEvent(CartaComunService.Cambio.aqui());
+        return guardado;
+    }
+
+    /** Un plato de la carta de otro local: aquí solo es suyo lo de la barra y, si no los sigue, los precios. */
+    private PlatoDto actualizarComun(Plato plato, PlatoDto dto) {
+        if (dto.getAccesoDirecto() != null) plato.setAccesoDirecto(dto.getAccesoDirecto());
+        if (!cartaComun.preciosDelModelo()) {
+            if (dto.getPrecio() != null) plato.setPrecio(dto.getPrecio());
+            if (dto.getPrecioMediaRacion() != null) plato.setPrecioMediaRacion(dto.getPrecioMediaRacion());
+        }
         PlatoDto guardado = toDto(platoRepository.save(plato));
         tiempoReal.carta();
         return guardado;
@@ -190,6 +209,8 @@ public class PlatoServiceImpl implements PlatoService {
     @Transactional
     public void eliminar(Long id) {
         Plato plato = findById(id);
+        if (plato.getOrigenId() != null)
+            throw new RestauranteException("'" + plato.getNombre() + "' es de la carta común: si aquí no se vende, márcalo como no disponible.");
         if (lineas.existsByPlatoId(id))
             throw new RestauranteException("'" + plato.getNombre() + "' ya se ha vendido y sale en tickets: márcalo como no disponible en vez de borrarlo.");
         menuPlatos.findFirstByPlatoId(id).ifPresent(mp -> {
@@ -198,6 +219,7 @@ public class PlatoServiceImpl implements PlatoService {
         menuPlatos.deleteByMenuId(id);
         platoRepository.delete(plato);
         tiempoReal.carta();
+        eventos.publishEvent(CartaComunService.Cambio.aqui());
     }
 
     private static void noEsMenu(CategoriaPlato categoria) {
@@ -221,6 +243,7 @@ public class PlatoServiceImpl implements PlatoService {
     public PlatoDto toDto(Plato p) {
         PlatoDto dto = new PlatoDto();
         dto.setId(p.getId());
+        dto.setComun(p.getOrigenId() != null);
         dto.setNombre(p.getNombre());
         dto.setDescripcion(p.getDescripcion());
         dto.setPrecio(p.getPrecio());

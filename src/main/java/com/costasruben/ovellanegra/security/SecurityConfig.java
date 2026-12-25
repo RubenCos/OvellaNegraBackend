@@ -80,7 +80,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/opciones/**", "/api/inventario/**", "/api/plato-ingredientes/**", "/api/media/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/caja/cierre", "/api/caja/movimientos").hasAnyRole("ADMIN", "ENCARGADO")
                         .requestMatchers(HttpMethod.PATCH, "/api/config/caja", "/api/config/marca", "/api/config/pedidos", "/api/config/pin").hasRole("ADMIN")
-                        .requestMatchers("/api/config/accesos").hasRole("ADMIN")
+                        .requestMatchers("/api/config/accesos", "/api/config/modelo").hasRole("ADMIN")
                         // El canje por una completa lo hace quien cobra: el cliente la pide con la cuenta en la mano.
                         .requestMatchers(HttpMethod.POST, "/api/cobro/tickets/*/completa").hasAnyRole("ADMIN", "EMPLEADO")
                         // Descuentos, facturas emitidas, devoluciones y anulaciones: solo quien responde de la caja.

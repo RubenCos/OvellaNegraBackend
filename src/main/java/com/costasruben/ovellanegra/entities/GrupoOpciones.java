@@ -41,7 +41,12 @@ public class GrupoOpciones {
     @OrderBy("orden, id")
     private List<Opcion> opciones = new ArrayList<>();
 
+    /** El grupo del local modelo del que es copia. Null si es propio. */
+    private Long origenId;
+
     public Long getId() { return id; }
+    public Long getOrigenId() { return origenId; }
+    public void setOrigenId(Long origenId) { this.origenId = origenId; }
     public String getNombre() { return nombre; }
     public int getMinimo() { return minimo; }
     public int getMaximo() { return maximo; }

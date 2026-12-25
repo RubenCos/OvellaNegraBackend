@@ -41,11 +41,13 @@ public class PropietarioService {
     private final EstadoAccesoCache estadoAcceso;
     private final PasswordEncoder passwordEncoder;
     private final IntentosPin intentos;
+    private final CartaComunService cartaComun;
 
     public PropietarioService(PropietarioRepository propietarios, RestauranteRepository restaurantes, MesaRepository mesas,
                               PagoRepository pagos, CierreCajaRepository cierres, InformesService informes,
                               DevolucionService facturas, TenantRunner tenantRunner, JwtService jwtService,
-                              EstadoAccesoCache estadoAcceso, PasswordEncoder passwordEncoder, IntentosPin intentos) {
+                              EstadoAccesoCache estadoAcceso, PasswordEncoder passwordEncoder, IntentosPin intentos,
+                              CartaComunService cartaComun) {
         this.propietarios = propietarios;
         this.restaurantes = restaurantes;
         this.mesas = mesas;
@@ -58,6 +60,7 @@ public class PropietarioService {
         this.estadoAcceso = estadoAcceso;
         this.passwordEncoder = passwordEncoder;
         this.intentos = intentos;
+        this.cartaComun = cartaComun;
     }
 
     // ── El dueño ────────────────────────────────────────────────
@@ -182,6 +185,7 @@ public class PropietarioService {
                 throw new RestauranteException("Un dueño no puede mezclar demostraciones con restaurantes reales: se sumarían ventas de mentira.");
         }
         Long anterior = r.getPropietarioId();
+        if (!Objects.equals(anterior, propietarioId)) cartaComun.soltar(r);
         r.setPropietarioId(propietarioId);
         if (anterior != null) estadoAcceso.invalidarPropietario(anterior);
         if (propietarioId != null) estadoAcceso.invalidarPropietario(propietarioId);

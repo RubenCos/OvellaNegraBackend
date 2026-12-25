@@ -1,6 +1,7 @@
 package com.costasruben.ovellanegra.entities;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -10,7 +11,9 @@ import java.time.LocalDateTime;
  * tablas llevan {@code restaurante_id} y Hibernate las filtra por el tenant actual.
  */
 @Entity
-@Table(name = "restaurantes", indexes = @Index(name = "idx_restaurantes_propietario", columnList = "propietario_id"))
+@DynamicUpdate // la carta común, el dueño y la jornada tocan la misma fila a la vez: cada uno escribe solo lo suyo
+@Table(name = "restaurantes", indexes = {@Index(name = "idx_restaurantes_propietario", columnList = "propietario_id"),
+        @Index(name = "idx_restaurantes_modelo", columnList = "modelo_id")})
 public class Restaurante {
 
     @Id
@@ -43,6 +46,19 @@ public class Restaurante {
 
     /** Su dueño, si lleva varios locales con un solo acceso. Null en quien entra solo con el código del local. */
     private Long propietarioId;
+
+    /** El local del mismo dueño cuya carta o diseño sigue (CartaComunService). Null si va por su cuenta. */
+    private Long modeloId;
+
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean sigueCarta;
+
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean sigueDiseno;
+
+    /** Solo con {@link #sigueCarta}. Sin él, un plato nuevo llega con el precio del modelo y luego es de cada uno. */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean siguePrecios;
 
     /** Null en los restaurantes anteriores a la 1.0.3 hasta pasar db/migracion-1.0.3.sql. */
     private LocalDateTime fechaAlta;
@@ -137,6 +153,13 @@ public class Restaurante {
         this.domicilio = domicilio;
     }
 
+    public void seguir(Long modeloId, boolean carta, boolean diseno, boolean precios) {
+        this.modeloId = carta || diseno ? modeloId : null;
+        this.sigueCarta = this.modeloId != null && carta;
+        this.sigueDiseno = this.modeloId != null && diseno;
+        this.siguePrecios = this.sigueCarta && precios;
+    }
+
     public void numerarAparte() {
         if (prefijoSerie == null) prefijoSerie = "L" + id;
     }
@@ -187,6 +210,11 @@ public class Restaurante {
     public LocalDateTime getSuspendidoDesde() { return suspendidoDesde; }
     public String getMotivoSuspension() { return motivoSuspension; }
     public String getNif() { return nif; }
+
+    public Long getModeloId() { return modeloId; }
+    public boolean isSigueCarta() { return sigueCarta; }
+    public boolean isSigueDiseno() { return sigueDiseno; }
+    public boolean isSiguePrecios() { return siguePrecios; }
 
     public Long getPropietarioId() { return propietarioId; }
     public void setPropietarioId(Long propietarioId) { this.propietarioId = propietarioId; }

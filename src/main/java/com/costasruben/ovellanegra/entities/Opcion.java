@@ -35,15 +35,21 @@ public class Opcion {
     @Column(nullable = false)
     private int orden;
 
+    /** La opción del local modelo de la que es copia. Null si es propia. */
+    private Long origenId;
+
     protected Opcion() {}
 
     public Opcion(GrupoOpciones grupo) { this.grupo = grupo; }
 
     public Long getId() { return id; }
+    public Long getOrigenId() { return origenId; }
+    public void setOrigenId(Long origenId) { this.origenId = origenId; }
     public GrupoOpciones getGrupo() { return grupo; }
     public String getNombre() { return nombre; }
     public BigDecimal getSuplemento() { return suplemento; }
     public boolean isDisponible() { return disponible; }
+    public int getOrden() { return orden; }
 
     public void cambiar(String nombre, BigDecimal suplemento, boolean disponible, int orden) {
         this.nombre = nombre;

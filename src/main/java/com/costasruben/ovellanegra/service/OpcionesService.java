@@ -10,6 +10,7 @@ import com.costasruben.ovellanegra.exception.RestauranteException;
 import com.costasruben.ovellanegra.repository.GrupoOpcionesRepository;
 import com.costasruben.ovellanegra.repository.PlatoRepository;
 import jakarta.persistence.EntityNotFoundException;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,10 +24,15 @@ public class OpcionesService {
 
     private final GrupoOpcionesRepository grupos;
     private final PlatoRepository platos;
+    private final CartaComunService cartaComun;
+    private final ApplicationEventPublisher eventos;
 
-    public OpcionesService(GrupoOpcionesRepository grupos, PlatoRepository platos) {
+    public OpcionesService(GrupoOpcionesRepository grupos, PlatoRepository platos, CartaComunService cartaComun,
+                           ApplicationEventPublisher eventos) {
         this.grupos = grupos;
         this.platos = platos;
+        this.cartaComun = cartaComun;
+        this.eventos = eventos;
     }
 
     @Transactional(readOnly = true)
@@ -48,8 +54,10 @@ public class OpcionesService {
     @Transactional
     public void borrar(Long id) {
         GrupoOpciones g = grupo(id);
+        if (g.getOrigenId() != null) throw new RestauranteException("«" + g.getNombre() + "» es de la carta común: se quita en el local que hace de modelo.");
         platos.conGrupo(id).forEach(p -> p.getGrupoIds().remove(id));
         grupos.delete(g);
+        eventos.publishEvent(CartaComunService.Cambio.aqui());
     }
 
     /** Los grupos que se asignan a un plato tienen que existir en este restaurante. */
@@ -104,6 +112,7 @@ public class OpcionesService {
             throw new RestauranteException("Hay que elegir " + dto.minimo() + " y solo hay " + disponibles + " opciones disponibles.");
         if (dto.paraTodos() && dto.minimo() > 0)
             throw new RestauranteException("Un grupo para todos los platos no puede ser obligatorio.");
+        if (g.getOrigenId() != null) return guardarComun(g, dto);
         g.cambiar(dto.nombre().trim(), dto.minimo(), dto.maximo(), dto.paraTodos(), dto.orden());
 
         Map<Long, Opcion> existentes = g.getOpciones().stream().collect(Collectors.toMap(Opcion::getId, Function.identity()));
@@ -117,6 +126,19 @@ public class OpcionesService {
         }
         g.getOpciones().clear();
         g.getOpciones().addAll(nuevas);
+        GrupoOpcionesDto guardado = dto(grupos.saveAndFlush(g));
+        eventos.publishEvent(CartaComunService.Cambio.aqui());
+        return guardado;
+    }
+
+    /** Un grupo de la carta de otro local: aquí se dice si hoy queda y, si no sigue los precios, lo que suma. */
+    private GrupoOpcionesDto guardarComun(GrupoOpciones g, GrupoOpcionesDto dto) {
+        boolean precios = !cartaComun.preciosDelModelo();
+        Map<Long, OpcionDto> pedidas = dto.opciones().stream().filter(o -> o.id() != null).collect(Collectors.toMap(OpcionDto::id, Function.identity(), (a, b) -> a));
+        for (Opcion o : g.getOpciones()) {
+            OpcionDto p = pedidas.get(o.getId());
+            if (p != null) o.cambiar(o.getNombre(), precios ? p.suplemento() : o.getSuplemento(), p.disponible(), o.getOrden());
+        }
         return dto(grupos.saveAndFlush(g));
     }
 
@@ -126,6 +148,7 @@ public class OpcionesService {
 
     private static GrupoOpcionesDto dto(GrupoOpciones g) {
         return new GrupoOpcionesDto(g.getId(), g.getNombre(), g.getMinimo(), g.getMaximo(), g.isParaTodos(), g.getOrden(),
-                g.getOpciones().stream().map(o -> new OpcionDto(o.getId(), o.getNombre(), o.getSuplemento(), o.isDisponible())).toList());
+                g.getOpciones().stream().map(o -> new OpcionDto(o.getId(), o.getNombre(), o.getSuplemento(), o.isDisponible())).toList(),
+                g.getOrigenId() != null);
     }
 }

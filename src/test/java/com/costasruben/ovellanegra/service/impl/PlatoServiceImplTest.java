@@ -25,9 +25,20 @@ class PlatoServiceImplTest {
 
     @Mock private PlatoRepository platoRepository;
     @Mock private TiempoRealPublisher tiempoReal;
+    @Mock private org.springframework.context.ApplicationEventPublisher eventos;
 
     @InjectMocks
     private PlatoServiceImpl platoService;
+
+    @org.junit.jupiter.api.BeforeEach
+    void enUnRestaurante() {
+        com.costasruben.ovellanegra.tenant.TenantContext.set(1L);
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void fuera() {
+        com.costasruben.ovellanegra.tenant.TenantContext.clear();
+    }
 
     private Plato plato() {
         return Plato.builder().id(3L).nombre("Croquetas").precio(new BigDecimal("8.50"))

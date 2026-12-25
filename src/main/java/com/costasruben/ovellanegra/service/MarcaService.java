@@ -13,6 +13,7 @@ import com.costasruben.ovellanegra.enums.TemaCarta;
 import com.costasruben.ovellanegra.repository.RestauranteRepository;
 import com.costasruben.ovellanegra.tenant.TenantContext;
 import jakarta.persistence.EntityNotFoundException;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
@@ -26,10 +27,14 @@ public class MarcaService {
 
     private final RestauranteRepository restaurantes;
     private final JsonMapper json;
+    private final CartaComunService cartaComun;
+    private final ApplicationEventPublisher eventos;
 
-    public MarcaService(RestauranteRepository restaurantes, JsonMapper json) {
+    public MarcaService(RestauranteRepository restaurantes, JsonMapper json, CartaComunService cartaComun, ApplicationEventPublisher eventos) {
         this.restaurantes = restaurantes;
         this.json = json;
+        this.cartaComun = cartaComun;
+        this.eventos = eventos;
     }
 
     @Transactional(readOnly = true)
@@ -39,14 +44,26 @@ public class MarcaService {
 
     @Transactional
     public MarcaDto guardar(MarcaRequest req) {
-        Restaurante r = actual();
-        r.cambiarMarca(req.nombre().trim(), Imagenes.propia(req.logoUrl()), req.color());
-        if (req.diseno() != null) r.setDiseno(diseno(req.diseno()));
+        Restaurante r = restaurantes.bloquear(TenantContext.requerido()).orElseThrow(() -> new EntityNotFoundException("Restaurante no encontrado"));
+        // El aspecto que viene de otro local no se cambia desde este; los textos y el contacto, sí.
+        if (r.isSigueDiseno()) r.cambiarMarca(req.nombre().trim(), r.getLogoUrl(), r.getColor());
+        else r.cambiarMarca(req.nombre().trim(), imagen(req.logoUrl(), r.getLogoUrl()), req.color());
+        if (req.diseno() != null) {
+            Diseno nuevo = diseno(req.diseno(), r.getDiseno().portadaUrl(), r.isSigueDiseno());
+            r.setDiseno(r.isSigueDiseno() ? nuevo.conAspectoDe(r.getDiseno()) : nuevo);
+        }
         if (req.carta() != null) {
-            CartaPropiaDto carta = carta(req.carta());
+            CartaPropiaDto carta = carta(r.isSigueCarta()
+                    ? new CartaPropiaDto(cartaComun.secciones(r, req.carta().secciones()), req.carta().nombreSugerencias(), req.carta().casa()) : req.carta());
             r.setCartaPropia(carta == null ? null : json.writeValueAsString(carta));
         }
+        eventos.publishEvent(CartaComunService.Cambio.aqui());
         return dto(r);
+    }
+
+    /** La que ya tenía vale aunque sea de la carpeta de otro local: la heredó cuando seguía su diseño. */
+    private static String imagen(String nueva, String actual) {
+        return nueva != null && nueva.equals(actual) ? actual : Imagenes.propia(nueva);
     }
 
     private Restaurante actual() {
@@ -73,8 +90,8 @@ public class MarcaService {
         return secciones == null && casa == null && sugerencias == null ? null : new CartaPropiaDto(secciones, sugerencias, casa);
     }
 
-    private static Diseno diseno(DisenoDto d) {
-        return new Diseno(d.tema() == null ? TemaCarta.CLASICO : d.tema(), d.colorFondo(), d.letra(), Imagenes.propia(d.portadaUrl()),
+    private static Diseno diseno(DisenoDto d, String portada, boolean ajena) {
+        return new Diseno(d.tema() == null ? TemaCarta.CLASICO : d.tema(), d.colorFondo(), d.letra(), ajena ? portada : imagen(d.portadaUrl(), portada),
                 d.estiloPlatos() == null ? EstiloPlatos.LISTA : d.estiloPlatos(), texto(d.bienvenida()), texto(d.telefono()),
                 d.web(), d.instagram(), texto(d.textoCartel()), texto(d.pieTicket()));
     }

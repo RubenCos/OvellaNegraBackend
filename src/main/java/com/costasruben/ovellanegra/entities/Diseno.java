@@ -28,4 +28,9 @@ public record Diseno(
     /** El de quien no ha elegido nada. */
     public static final Diseno INICIAL =
             new Diseno(TemaCarta.CLASICO, null, null, null, EstiloPlatos.LISTA, null, null, null, null, null, null);
+
+    /** Los colores, la letra, la portada y los platos de otro; los textos y el contacto siguen siendo de este. */
+    public Diseno conAspectoDe(Diseno o) {
+        return new Diseno(o.tema, o.colorFondo, o.letra, o.portadaUrl, o.estiloPlatos, bienvenida, telefono, web, instagram, textoCartel, pieTicket);
+    }
 }

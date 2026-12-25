@@ -12,6 +12,7 @@ import java.util.Set;
 @Data
 public class PlatoDto {
     private Long id;
+    private Boolean comun;             // copia del plato de otro local: aquí solo se cambia lo del día, la barra y, si no se siguen, los precios
     private String nombre;
     private String descripcion;
     private BigDecimal precio;

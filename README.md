@@ -6,8 +6,8 @@
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.0-brightgreen?logo=springboot)](#)
 [![MySQL](https://img.shields.io/badge/MySQL-8-4479A1?logo=mysql&logoColor=white)](#)
 [![WebSocket](https://img.shields.io/badge/WebSocket-STOMP%2FSockJS-blue)](#)
-[![Tests](https://img.shields.io/badge/tests-471-success)](#testing)
-[![Version](https://img.shields.io/badge/version-1.0.25-informational)](#)
+[![Tests](https://img.shields.io/badge/tests-482-success)](#testing)
+[![Version](https://img.shields.io/badge/version-1.0.26-informational)](#)
 
 ---
 
@@ -173,6 +173,23 @@ Un **dueño** (`propietarios`) entra con un solo código en todos sus restaurant
 | `GET /api/propietario/facturas.csv?desde&hasta` | El CSV de la gestoría de todos, con dos columnas delante: establecimiento y NIF del emisor |
 | `PATCH /api/propietario/pin {actual, nuevo}` | Cambia su PIN (6 caracteres como mínimo) |
 
+### Carta común
+
+Un local puede seguir la **carta**, los **precios** y el **diseño** de otro del mismo dueño, el modelo (`PUT /api/propietario/locales/{id}/modelo`). Lo que se cambia en el modelo llega solo a los que le siguen; nunca al revés, y sin cadenas.
+
+| Llega del modelo | Es siempre de cada local |
+|---|---|
+| Platos con su foto, descripción, categoría, alérgenos y extras; secciones de la carta | Agotado, raciones, sugerencias, menús del día y platos de la categoría Sugerencias |
+| Precios y suplementos, si los sigue | Inventario y recetas |
+| Tema, colores, letra, logo y portada | Nombre, textos, contacto, «La casa» y pie del ticket |
+
+- Cada local tiene sus propias filas, enlazadas con las del modelo (`origen_id`): **vender en uno no descuenta nada en otro**.
+- La primera vez los platos se emparejan por el nombre, sin mirar mayúsculas ni acentos. `GET .../modelo?modeloId=` enseña antes qué pasaría.
+- En el local que sigue, un plato común (`comun: true`) solo admite cambiar lo suyo; lo demás de la petición no se tiene en cuenta. Además puede tener platos propios.
+- Un plato borrado en el modelo se borra también en los demás, salvo que ya se haya vendido, esté en un menú o tenga receta: entonces solo queda como no disponible.
+- Al dejar de seguir, o si cambia de dueño, se queda con la carta que tenía.
+- Si un local no se puede igualar en el momento, se reintenta cada 10 minutos.
+
 Un local suspendido sale en la lista, pero no se abre ni suma. Al dar de baja al dueño o quitarle un local, sus sesiones dejan de valer (`401 {"codigo":"ACCESO_RETIRADO"}`); el local sigue con su propio código.
 
 ## Zonas y plano de mesas
@@ -309,7 +326,7 @@ El dueño cambia su PIN con `PATCH /api/config/pin {actual, nuevo}`.
 
 ## Testing
 
-471 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, el arqueo ciego, la numeración de los Z por restaurante, la anulación de platos por rol, la cuenta a partes iguales, cuatro TPV sacando la cuenta a la vez (un solo ticket), el circuito de cocina (cursos, empezar, despachar, servir y marchar), la idempotencia y la numeración de tickets, el cobro sin conexión reenviado, el CORS en los 401 y 403, `PlataformaIntegracionTest` que suspender o revocar corta los tokens ya emitidos, los contactos de cada restaurante, la demo sin NIF y el acceso de soporte de un solo uso, `PropietarioIntegracionTest` que el dueño de varios locales no abre ni suma uno ajeno, que su sesión se corta al quitárselo y que el total es la suma exacta de lo que ve cada local (con devoluciones, anuladas y canjes), `SinConexionIntegracionTest` lo hecho durante un corte (cursos en espera, avances repetidos y tardíos, anulaciones y venta rápida), `JornadaIntegracionTest` lo que cambia solo cada mañana, los platos solo de menú y quién puede tocar la carta y el inventario, `CambioMesaIntegracionTest` mover y juntar mesas (con cobros a medias, dos cambios cruzados a la vez y otro restaurante) y `VerifactuIntegracionTest` el cobro con su registro, las devoluciones parcial y total con sus rectificativas y la caja, los descuentos y la mesa invitada, dos cobros a la vez formando una sola cadena, la factura completa, el canje, la corrección, las anulaciones y el reenvío de un rechazado contra el simulador, y que en los informes y en el CSV cada venta suma una sola vez. La huella se prueba con los ejemplos oficiales de la AEAT y el XML de los envíos se valida con sus XSD (`src/test/resources/verifactu`), también en `SimuladorAeat`, el servicio SOAP de pruebas con el que se prueba el envío: recuerda qué facturas tiene y rechaza las combinaciones que la AEAT no admite. Cobertura deliberada de casos positivos y negativos.
+482 tests entre unitarios (Mockito), slices `@WebMvcTest` para la capa REST y tests `@SpringBootTest` contra MySQL local. `TenantIsolationTest` comprueba de extremo a extremo que un restaurante no puede leer ni pedir sobre datos de otro, `StompTenantInterceptorTest` el aislamiento del WebSocket y `SeguridadIntegracionTest` los permisos por tipo de token, el bloqueo del PIN, el arqueo ciego, la numeración de los Z por restaurante, la anulación de platos por rol, la cuenta a partes iguales, cuatro TPV sacando la cuenta a la vez (un solo ticket), el circuito de cocina (cursos, empezar, despachar, servir y marchar), la idempotencia y la numeración de tickets, el cobro sin conexión reenviado, el CORS en los 401 y 403, `PlataformaIntegracionTest` que suspender o revocar corta los tokens ya emitidos, los contactos de cada restaurante, la demo sin NIF y el acceso de soporte de un solo uso, `PropietarioIntegracionTest` que el dueño de varios locales no abre ni suma uno ajeno, que su sesión se corta al quitárselo y que el total es la suma exacta de lo que ve cada local (con devoluciones, anuladas y canjes), `CartaComunIntegracionTest` que la carta de un local llega a los que le siguen y que vender en uno no descuenta raciones ni inventario en otro, `SinConexionIntegracionTest` lo hecho durante un corte (cursos en espera, avances repetidos y tardíos, anulaciones y venta rápida), `JornadaIntegracionTest` lo que cambia solo cada mañana, los platos solo de menú y quién puede tocar la carta y el inventario, `CambioMesaIntegracionTest` mover y juntar mesas (con cobros a medias, dos cambios cruzados a la vez y otro restaurante) y `VerifactuIntegracionTest` el cobro con su registro, las devoluciones parcial y total con sus rectificativas y la caja, los descuentos y la mesa invitada, dos cobros a la vez formando una sola cadena, la factura completa, el canje, la corrección, las anulaciones y el reenvío de un rechazado contra el simulador, y que en los informes y en el CSV cada venta suma una sola vez. La huella se prueba con los ejemplos oficiales de la AEAT y el XML de los envíos se valida con sus XSD (`src/test/resources/verifactu`), también en `SimuladorAeat`, el servicio SOAP de pruebas con el que se prueba el envío: recuerda qué facturas tiene y rechaza las combinaciones que la AEAT no admite. Cobertura deliberada de casos positivos y negativos.
 
 Requiere un MySQL local con la base `restaurante_db` y las credenciales en `env.properties`.
 

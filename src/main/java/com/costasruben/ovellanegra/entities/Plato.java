@@ -6,6 +6,7 @@ import com.costasruben.ovellanegra.enums.CategoriaPlato;
 import com.costasruben.ovellanegra.enums.Responsable;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.TenantId;
@@ -20,6 +21,7 @@ import java.util.List;
 import java.util.Set;
 
 @Entity
+@DynamicUpdate // sin él, guardar el nombre reescribiría también las raciones que se están vendiendo
 @Table(name = "platos",
         indexes = @Index(name = "idx_platos_restaurante", columnList = "restaurante_id"))
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
@@ -36,6 +38,9 @@ public class Plato {
 
     @Column(nullable = false)
     private String nombre;
+
+    /** El plato del local modelo del que este es copia (CartaComunService). Null si es propio. */
+    private Long origenId;
 
     @Column(length = 500)
     private String descripcion;

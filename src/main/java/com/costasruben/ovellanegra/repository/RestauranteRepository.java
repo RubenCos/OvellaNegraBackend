@@ -20,6 +20,8 @@ public interface RestauranteRepository extends JpaRepository<Restaurante, Long> 
 
     List<Restaurante> findAllByOrderByNombreAsc();
     List<Restaurante> findByPropietarioIdOrderByNombreAsc(Long propietarioId);
+    List<Restaurante> findByModeloIdOrderByNombreAsc(Long modeloId);
+    List<Restaurante> findByModeloIdIsNotNull();
     boolean existsByIdAndPropietarioId(Long id, Long propietarioId);
 
     @Query("select count(p) > 0 from Propietario p where lower(p.codigo) = lower(:codigo)")

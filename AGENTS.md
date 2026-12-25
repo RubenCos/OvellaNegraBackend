@@ -91,6 +91,12 @@ Paquete base: `com.costasruben.ovellanegra`.
 - Un plato de la categoría `SUGERENCIA` que hoy no toca está **guardado** (`Plato.guardada`), que no es lo mismo que agotado. La sugerencia se cambia con `Plato.sugerir`, nunca con el campo a secas.
 - Un cambio en la carta que no sea solo de raciones avisa con `TiempoRealPublisher.carta()`.
 
+### Carta común
+- Un local que sigue a otro (`Restaurante.modeloId`) tiene sus propios platos, enlazados con `Plato.origenId`. **Nunca se comparte una fila de `Plato`**: guarda también las raciones y si está agotado, y un local descontaría las del otro.
+- Lo del día no viaja: raciones, agotado, sugerencias, menús, inventario y recetas. Un campo nuevo en `Plato` tiene que decidir si es de la carta (se copia en `CartaComunService.carta`) o del día (no se toca).
+- `Plato` lleva `@DynamicUpdate` por eso mismo: igualar el nombre mientras se vende no puede reescribir las raciones.
+- Lo que cambie la carta o el diseño publica `CartaComunService.Cambio`; lo que solo cambie el día, no.
+
 ### Menú del día
 - Un menú es un `Plato` de la categoría `MENU` más sus `MenuPlato`. Al pedirlo salen una línea que se cobra (`LineaComanda.esMenu`) y las de sus platos, a 0 € (`esDeMenu`), unidas por `menuGrupo`.
 - Lo que sume, cobre, descuente o devuelva trabaja con `CobroServiceImpl.cobrables`; lo de cocina, con los platos. Una cosa nueva sobre líneas tiene que decidir cuál de las dos quiere.
